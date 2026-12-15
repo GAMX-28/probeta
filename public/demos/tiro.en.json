@@ -1,0 +1,150 @@
+{
+ "titulo": "Projectile motion",
+ "tema": "Projectile motion",
+ "resumen": "A projectile is launched with a given speed and angle. You see its path, its velocity components and how far it goes, on Earth, the Moon or Mars, with or without air.",
+ "conceptos": [
+  "Motion in two dimensions",
+  "Velocity components",
+  "Range = v² sin(2θ) / g",
+  "Air resistance"
+ ],
+ "experimentos": [
+  {
+   "titulo": "Complementary angles",
+   "pregunta": "At the same speed, which goes farther: 30° or 60°?",
+   "opciones": [
+    "30°",
+    "60°",
+    "Same distance"
+   ],
+   "cambios": [
+    {
+     "id": "angulo",
+     "valor": 30
+    }
+   ],
+   "observar": "Without air, 30° and 60° go the same distance because sin(2·30°) = sin(2·60°)."
+  },
+  {
+   "titulo": "On the Moon",
+   "pregunta": "Same launch on the Moon: what happens to the range?",
+   "opciones": [
+    "Stays the same",
+    "About 6 times more",
+    "Twice as much"
+   ],
+   "cambios": [
+    {
+     "id": "planeta",
+     "valor": "Moon"
+    }
+   ],
+   "observar": "Moon gravity is about 6 times smaller, and range is inversely proportional to g."
+  },
+  {
+   "titulo": "With air",
+   "pregunta": "With air resistance, is 45° still the best angle?",
+   "opciones": [
+    "Yes",
+    "It's lower than 45°",
+    "It's higher than 45°"
+   ],
+   "cambios": [
+    {
+     "id": "aire",
+     "valor": true
+    },
+    {
+     "id": "v0",
+     "valor": 40
+    }
+   ],
+   "observar": "With air the range drops and the best angle is below 45°."
+  }
+ ],
+ "codigo": "// Tiro parabólico, con o sin aire\nvar v0 = lab.parametro(\"v0\", { nombre: \"Initial speed\", min: 5, max: 40, paso: 1, valor: 20, unidad: \"m/s\", limites: [0.5, 200] });\nvar angulo = lab.parametro(\"angulo\", { nombre: \"Angle\", min: 5, max: 85, paso: 1, valor: 45, unidad: \"°\", limites: [1, 89] });\nvar planeta = lab.parametro(\"planeta\", { nombre: \"Gravity on\", opciones: [\"Earth\", \"Moon\", \"Mars\"], valor: \"Earth\" });\nvar aire = lab.parametro(\"aire\", { nombre: \"Air resistance\", interruptor: true, valor: false, ideal: false, real: true });\nvar prediccion = lab.parametro(\"prediccion\", { nombre: \"Your range prediction\", min: 0, max: 1000, paso: 1, valor: 30, unidad: \"m\", limites: [0, 10000] });\nvar mira = lab.parametro(\"mira\", { nombre: \"Show the whole path before launching\", interruptor: true, valor: false });\n\nlab.medidor(\"alcance\", { nombre: \"Range\", unidad: \"m\", decimales: 1 });\nlab.medidor(\"altura\", { nombre: \"Max height\", unidad: \"m\", decimales: 1 });\nlab.medidor(\"vuelo\", { nombre: \"Flight time\", unidad: \"s\", decimales: 2 });\nlab.medidor(\"diferencia\", { nombre: \"Difference from your prediction\", unidad: \"m\", decimales: 1 });\nlab.grafica(\"altura_t\", { titulo: \"Height vs time\", x: \"t (s)\", y: \"y (m)\" });\n\nvar GRAVEDAD = { Earth: 9.81, Moon: 1.62, Mars: 3.71 };\nvar x, y, vx, vy, camino, marcas, hmax, cima, volando, ultimoPunto, siguienteMarca;\nvar anteriores = []; // marcas de tiros pasados\nvar vista = null; // vista fija al arrastrar\nvar pxPorMetro = 10;\nvar arrastre = null; // \"apuntar\" o \"bandera\"\nvar senalada = null; // marca bajo el mouse\n\nlab.boton(\"borrar\", {\n  nombre: \"Erase paths\",\n  accion: function () {\n    anteriores = [];\n  },\n});\n\n// Aceleración, con arrastre si hay aire\nfunction aceleracion(vxa, vya, g) {\n  var ax = 0;\n  var ay = -g;\n  if (aire.valor) {\n    var k = 0.015;\n    var v = Math.hypot(vxa, vya);\n    ax -= k * v * vxa;\n    ay -= k * v * vya;\n  }\n  return [ax, ay];\n}\n\n// Trayectoria prevista para la mira\nfunction trayectoria(hasta) {\n  var g = GRAVEDAD[planeta.valor];\n  var a = (angulo.valor * Math.PI) / 180;\n  var qx = 0, qy = 0, ux = v0.valor * Math.cos(a), uy = v0.valor * Math.sin(a);\n  var puntos = [[0, 0]];\n  var h = 1 / 60;\n  for (var i = 1; i * h <= hasta; i++) {\n    var ac = aceleracion(ux, uy, g);\n    var ya = qy;\n    var xa = qx;\n    qx += ux * h + 0.5 * ac[0] * h * h;\n    qy += uy * h + 0.5 * ac[1] * h * h;\n    ux += ac[0] * h;\n    uy += ac[1] * h;\n    if (qy <= 0) {\n      puntos.push([xa + ((qx - xa) * ya) / (ya - qy), 0]);\n      break;\n    }\n    puntos.push([qx, qy]);\n  }\n  return puntos;\n}\n\nlab.simulacion({\n  esperarInicio: true,\n  textoInicio: \"Launch\",\n  preparar: function () {\n    var a = (angulo.valor * Math.PI) / 180;\n    x = 0;\n    y = 0;\n    vx = v0.valor * Math.cos(a);\n    vy = v0.valor * Math.sin(a);\n    camino = [[0, 0]];\n    marcas = [{ x: 0, y: 0, t: 0 }];\n    siguienteMarca = 0.1;\n    hmax = 0;\n    cima = null;\n    volando = true;\n    ultimoPunto = -1;\n  },\n  paso: function (dt, t) {\n    if (!volando) return false;\n    var g = GRAVEDAD[planeta.valor];\n    var ac = aceleracion(vx, vy, g);\n    // Verlet de velocidad\n    var xa = x;\n    var ya = y;\n    var vya = vy;\n    x += vx * dt + 0.5 * ac[0] * dt * dt;\n    y += vy * dt + 0.5 * ac[1] * dt * dt;\n    vx += ac[0] * dt;\n    vy += ac[1] * dt;\n    if (y > hmax) hmax = y;\n    if (vya > 0 && vy <= 0) cima = { x: x, y: y, t: t + dt };\n    lab.medir(\"altura\", hmax);\n    // Una marca cada 0.1 s\n    while (t + dt >= siguienteMarca - 1e-9 && y > 0) {\n      marcas.push({ x: x, y: y, t: siguienteMarca });\n      siguienteMarca += 0.1;\n    }\n    if (t - ultimoPunto >= 0.04) {\n      ultimoPunto = t;\n      camino.push([x, Math.max(0, y)]);\n      lab.punto(\"altura_t\", t, Math.max(0, y));\n    }\n    if (y <= 0 && t > 0.02) {\n      // Dónde tocó el suelo\n      var f = ya / (ya - y);\n      x = xa + (x - xa) * f;\n      y = 0;\n      volando = false;\n      camino.push([x, 0]);\n      marcas.push({ x: x, y: 0, t: t + f * dt });\n      lab.medir(\"alcance\", x);\n      lab.medir(\"vuelo\", t + f * dt);\n      lab.medir(\"diferencia\", x - prediccion.valor);\n      anteriores.push(marcas.slice());\n      if (anteriores.length > 4) anteriores.shift();\n      return false;\n    }\n  },\n  dibujar: function (d) {\n    var g = GRAVEDAD[planeta.valor];\n    var a = (angulo.valor * Math.PI) / 180;\n    // Escala para que quepa todo\n    var alcance = (v0.valor * v0.valor * Math.sin(2 * a)) / g;\n    var altura = Math.pow(v0.valor * Math.sin(a), 2) / (2 * g);\n    if (!lab.arrastrando || !vista) vista = [Math.max(10, alcance * 1.12, prediccion.valor * 1.08), Math.max(5, altura * 1.35)];\n    d.mundo(0, vista[0], 0, vista[1]);\n    pxPorMetro = d.escala(1);\n    d.limpiar(\"cielo\");\n    d.ejes({ x: \"x (m)\", y: \"y (m)\" });\n    var paso = 1 / pxPorMetro; // un pixel en metros\n\n    // Tiros anteriores\n    for (var i = 0; i < anteriores.length; i++) {\n      var viejo = anteriores[i];\n      for (var j = 0; j < viejo.length; j++) d.circulo(viejo[j].x, viejo[j].y, 2.5, { pixeles: true, relleno: \"rgba(20,38,47,0.25)\", color: \"ninguno\" });\n    }\n\n    // Bandera de la predicción\n    var px0 = prediccion.valor;\n    d.linea(px0, 0, px0, 34 * paso, { color: \"morado\", grosor: 2 });\n    d.poligono([[px0, 34 * paso], [px0 + 20 * paso, 28 * paso], [px0, 22 * paso]], { relleno: \"morado\", color: \"morado\" });\n    d.texto(px0, -14 * paso, \"Your prediction\", { color: \"morado\", tamano: 12, alinear: \"centro\", negritas: true });\n\n    if (lab.esperando) {\n      // Mira: solo el arranque, salvo que pidan toda\n      d.puntitos(trayectoria(mira.valor ? 120 : 0.35), { color: \"tinta\", separacion: 15, radio: 4 });\n      d.texto(vista[0] * 0.5, vista[1] * 0.93, \"Drag to aim. Move the flag to where you think it lands.\", { color: \"suave\", tamano: 13, alinear: \"centro\" });\n    }\n\n    // Tiro actual\n    d.trazo(camino, { color: \"azul\", grosor: 2 });\n    for (var k = 1; k < marcas.length; k++) d.circulo(marcas[k].x, marcas[k].y, 3.5, { pixeles: true, relleno: \"#ffffff\", color: \"tinta\", grosor: 1.5 });\n    if (cima) {\n      d.circulo(cima.x, cima.y, 5, { pixeles: true, relleno: \"verde\", color: \"tinta\", grosor: 1.5 });\n    }\n\n    // Cañón\n    var c = d.ctx;\n    c.save();\n    c.translate(d.px(0), d.py(0));\n    c.rotate(-a);\n    c.fillStyle = \"#14262f\";\n    c.fillRect(-6, -7, 38, 14);\n    c.restore();\n\n    d.circulo(x, y, 8, { pixeles: true, relleno: \"naranja\", color: \"tinta\" });\n    if (lab.esperando) {\n      d.texto(44 * paso * Math.cos(a) + 8 * paso, 44 * paso * Math.sin(a) + 6 * paso, Math.round(v0.valor) + \" m/s, \" + Math.round(angulo.valor) + \"°\", { color: \"tinta\", tamano: 13, negritas: true });\n    }\n    if (volando && !lab.esperando) {\n      var s = vista[0] / 12 / 20; // vectores a escala visible\n      d.flecha(x, y, vx * s, 0, { color: \"rojo\", etiqueta: \"vx\" });\n      d.flecha(x, y, 0, vy * s, { color: \"verde\", etiqueta: \"vy\" });\n      d.flecha(x, y, vx * s, vy * s, { color: \"azul\", etiqueta: \"v\" });\n    }\n\n    // Valores de la marca bajo el mouse\n    if (senalada) {\n      var texto = \"t = \" + senalada.t.toFixed(1) + \" s   x = \" + senalada.x.toFixed(1) + \" m   y = \" + senalada.y.toFixed(1) + \" m\";\n      c.save();\n      c.font = \"600 12px system-ui, sans-serif\";\n      var w = c.measureText(texto).width + 16;\n      var bx = Math.min(d.ancho - w - 8, d.px(senalada.x) + 10);\n      var by = Math.max(8, d.py(senalada.y) - 34);\n      c.fillStyle = \"#14262f\";\n      c.fillRect(bx, by, w, 24);\n      c.fillStyle = \"#ffffff\";\n      c.textBaseline = \"middle\";\n      c.fillText(texto, bx + 8, by + 12);\n      c.restore();\n      d.circulo(senalada.x, senalada.y, 6, { pixeles: true, color: \"naranja\", grosor: 2.5 });\n    }\n  },\n  // Arrastrar: la bandera sobre el piso, en otro lado apunta\n  tocar: {\n    inicio: function (px, py) {\n      var cerca = 24 / pxPorMetro;\n      arrastre = Math.abs(px - prediccion.valor) < cerca && py < 40 / pxPorMetro ? \"bandera\" : \"apuntar\";\n      this.mover(px, py);\n    },\n    mover: function (px, py) {\n      if (arrastre === \"bandera\") {\n        lab.fijar(\"prediccion\", Math.round(Math.max(0, px)));\n        return;\n      }\n      var ang = (Math.atan2(Math.max(0, py), Math.max(0.001, px)) * 180) / Math.PI;\n      var distPx = Math.hypot(px, py) * pxPorMetro;\n      lab.fijar(\"angulo\", Math.round(Math.min(85, Math.max(5, ang))));\n      lab.fijar(\"v0\", Math.round(Math.min(40, Math.max(5, distPx / 7))));\n    },\n    fin: function () {\n      arrastre = null;\n    },\n    sobre: function (px, py) {\n      senalada = null;\n      if (px === null) return;\n      var mejor = 9 / pxPorMetro;\n      for (var k = 0; k < marcas.length; k++) {\n        var dd = Math.hypot(marcas[k].x - px, marcas[k].y - py);\n        if (dd < mejor) {\n          mejor = dd;\n          senalada = marcas[k];\n        }\n      }\n    },\n  },\n});\n",
+ "pruebas": [
+  {
+   "descripcion": "Range without air at 45°",
+   "cambios": [
+    {
+     "id": "v0",
+     "valor": 20
+    },
+    {
+     "id": "angulo",
+     "valor": 45
+    },
+    {
+     "id": "planeta",
+     "valor": "Earth"
+    },
+    {
+     "id": "aire",
+     "valor": false
+    }
+   ],
+   "segundos": 5,
+   "medidor": "alcance",
+   "modo": "final",
+   "calculo": "R = v0² sin(2θ) / g = 20² · sin 90° / 9.81 = 40.77 m",
+   "esperado": 40.77,
+   "margen": 0.05
+  },
+  {
+   "descripcion": "Max height at 60°",
+   "cambios": [
+    {
+     "id": "v0",
+     "valor": 20
+    },
+    {
+     "id": "angulo",
+     "valor": 60
+    },
+    {
+     "id": "planeta",
+     "valor": "Earth"
+    },
+    {
+     "id": "aire",
+     "valor": false
+    }
+   ],
+   "segundos": 5,
+   "medidor": "altura",
+   "modo": "final",
+   "calculo": "H = (v0 sin θ)² / 2g = (20 · sin 60°)² / 19.62 = 15.29 m",
+   "esperado": 15.29,
+   "margen": 0.02
+  },
+  {
+   "descripcion": "Flight time on the Moon",
+   "cambios": [
+    {
+     "id": "v0",
+     "valor": 10
+    },
+    {
+     "id": "angulo",
+     "valor": 30
+    },
+    {
+     "id": "planeta",
+     "valor": "Moon"
+    },
+    {
+     "id": "aire",
+     "valor": false
+    }
+   ],
+   "segundos": 10,
+   "medidor": "vuelo",
+   "modo": "final",
+   "calculo": "T = 2 v0 sin θ / g = 2 · 10 · 0.5 / 1.62 = 6.173 s",
+   "esperado": 6.173,
+   "margen": 0.01
+  }
+ ],
+ "idioma": "en"
+}

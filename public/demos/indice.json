@@ -1,0 +1,36 @@
+{
+ "es": [
+  {
+   "id": "tiro",
+   "titulo": "Tiro parabólico",
+   "resumen": "Un proyectil sale con cierta velocidad y ángulo. Se ve su trayectoria, sus componentes de velocidad y cuánto llega lejos, en la Tierra, la Luna o Marte, con o sin aire."
+  },
+  {
+   "id": "gas",
+   "titulo": "Gas ideal",
+   "resumen": "Partículas que rebotan en una caja con pistón. La presión sale de los choques contra las paredes, y se ve cómo cambia con la temperatura, el volumen y la cantidad de partículas."
+  },
+  {
+   "id": "pendulo",
+   "titulo": "Péndulo simple",
+   "resumen": "Un péndulo que se suelta desde un ángulo. Se mide su periodo y se compara con la fórmula 2π√(L/g), con fricción y en otros planetas."
+  }
+ ],
+ "en": [
+  {
+   "id": "tiro",
+   "titulo": "Projectile motion",
+   "resumen": "A projectile is launched with a given speed and angle. You see its path, its velocity components and how far it goes, on Earth, the Moon or Mars, with or without air."
+  },
+  {
+   "id": "gas",
+   "titulo": "Ideal gas",
+   "resumen": "Particles bouncing in a box with a piston. Pressure comes from collisions with the walls, and you can see how it changes with temperature, volume and number of particles."
+  },
+  {
+   "id": "pendulo",
+   "titulo": "Simple pendulum",
+   "resumen": "A pendulum released from an angle. Its period is measured and compared with 2π√(L/g), with friction and on other planets."
+  }
+ ]
+}

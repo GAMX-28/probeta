@@ -1,0 +1,134 @@
+{
+ "titulo": "Ideal gas",
+ "tema": "Ideal gas",
+ "resumen": "Particles bouncing in a box with a piston. Pressure comes from collisions with the walls, and you can see how it changes with temperature, volume and number of particles.",
+ "conceptos": [
+  "Kinetic theory",
+  "PV = NkT",
+  "Boyle's law",
+  "Gay-Lussac's law"
+ ],
+ "experimentos": [
+  {
+   "titulo": "Heat the gas",
+   "pregunta": "If we double the temperature (300 K to 600 K), what happens to the pressure?",
+   "opciones": [
+    "Stays the same",
+    "Doubles",
+    "Quadruples"
+   ],
+   "cambios": [
+    {
+     "id": "temperatura",
+     "valor": 600
+    }
+   ],
+   "observar": "At constant volume, pressure is proportional to temperature: it doubles."
+  },
+  {
+   "titulo": "Squeeze the box",
+   "pregunta": "If the box is half as wide, what happens to the pressure?",
+   "opciones": [
+    "Halves",
+    "Doubles",
+    "No change"
+   ],
+   "cambios": [
+    {
+     "id": "volumen",
+     "valor": 3
+    }
+   ],
+   "observar": "At constant temperature, P·V stays the same: half the volume, twice the pressure."
+  },
+  {
+   "titulo": "More particles",
+   "pregunta": "If we double the particles, what happens to the pressure?",
+   "opciones": [
+    "Goes up",
+    "Goes down",
+    "Same"
+   ],
+   "cambios": [
+    {
+     "id": "particulas",
+     "valor": 160
+    }
+   ],
+   "observar": "More particles, more collisions per second: pressure goes up in proportion."
+  }
+ ],
+ "codigo": "// Gas ideal en una caja con pistón\nvar temperatura = lab.parametro(\"temperatura\", { nombre: \"Temperature\", min: 100, max: 1000, paso: 10, valor: 300, unidad: \"K\", limites: [1, 5000] });\nvar cantidad = lab.parametro(\"particulas\", { nombre: \"Particles\", min: 10, max: 250, paso: 10, valor: 80, limites: [1, 600] });\nvar volumen = lab.parametro(\"volumen\", { nombre: \"Box width\", min: 2, max: 8, paso: 0.5, valor: 6, unidad: \"m\", limites: [1, 12] });\n\nlab.medidor(\"presion\", { nombre: \"Pressure\", unidad: \"u\", decimales: 1 });\nlab.medidor(\"rapidez\", { nombre: \"Average speed\", unidad: \"m/s\", decimales: 2 });\nlab.medidor(\"pv_nt\", { nombre: \"PV / NT\", unidad: \"\", decimales: 3 });\nlab.grafica(\"presion_t\", { titulo: \"Pressure vs time\", x: \"t (s)\", y: \"P (u)\" });\n\nvar ALTO = 5;\nvar particulas = [];\nvar golpes = []; // [tiempo, impulso]\nvar tAnterior = 0;\nvar ultimoPunto = -1;\n\nfunction rapidezTermica(T) {\n  return Math.sqrt(T) * 0.12;\n}\n\nfunction nueva(T, ancho) {\n  var ang = Math.random() * Math.PI * 2;\n  var v = rapidezTermica(T) * (0.5 + Math.random());\n  return { x: 0.2 + Math.random() * (ancho - 0.4), y: 0.2 + Math.random() * (ALTO - 0.4), vx: Math.cos(ang) * v, vy: Math.sin(ang) * v };\n}\n\nlab.simulacion({\n  reiniciarAlCambiar: false,\n  preparar: function () {\n    particulas = [];\n    for (var i = 0; i < cantidad.valor; i++) particulas.push(nueva(temperatura.valor, volumen.valor));\n    golpes = [];\n    tAnterior = temperatura.valor;\n    ultimoPunto = -1;\n  },\n  alCambiar: function (id, valor) {\n    if (id === \"temperatura\") {\n      var f = Math.sqrt(valor / tAnterior);\n      for (var i = 0; i < particulas.length; i++) {\n        particulas[i].vx *= f;\n        particulas[i].vy *= f;\n      }\n      tAnterior = valor;\n    } else if (id === \"particulas\") {\n      while (particulas.length < valor) particulas.push(nueva(temperatura.valor, volumen.valor));\n      particulas.length = Math.min(particulas.length, valor);\n    } else if (id === \"volumen\") {\n      for (var j = 0; j < particulas.length; j++) if (particulas[j].x > valor - 0.05) particulas[j].x = valor - 0.05;\n    }\n    golpes = [];\n  },\n  paso: function (dt, t) {\n    var ancho = volumen.valor;\n    for (var i = 0; i < particulas.length; i++) {\n      var p = particulas[i];\n      p.x += p.vx * dt;\n      p.y += p.vy * dt;\n      if (p.x < 0) {\n        p.x = -p.x;\n        p.vx = -p.vx;\n        golpes.push([t, 2 * Math.abs(p.vx)]);\n      } else if (p.x > ancho) {\n        p.x = 2 * ancho - p.x;\n        p.vx = -p.vx;\n        golpes.push([t, 2 * Math.abs(p.vx)]);\n      }\n      if (p.y < 0) {\n        p.y = -p.y;\n        p.vy = -p.vy;\n        golpes.push([t, 2 * Math.abs(p.vy)]);\n      } else if (p.y > ALTO) {\n        p.y = 2 * ALTO - p.y;\n        p.vy = -p.vy;\n        golpes.push([t, 2 * Math.abs(p.vy)]);\n      }\n    }\n    // Presión con el impulso del último segundo\n    while (golpes.length && t - golpes[0][0] > 1) golpes.shift();\n    var impulso = 0;\n    for (var k = 0; k < golpes.length; k++) impulso += golpes[k][1];\n    var ventana = Math.min(1, Math.max(t, 0.05));\n    var presion = (impulso / ventana / (2 * (ancho + ALTO))) * 10;\n    var suma = 0;\n    for (var m = 0; m < particulas.length; m++) suma += Math.hypot(particulas[m].vx, particulas[m].vy);\n    lab.medir(\"presion\", t > 0.5 ? presion : null);\n    lab.medir(\"rapidez\", suma / Math.max(1, particulas.length));\n    lab.medir(\"pv_nt\", t > 0.5 ? (presion * ancho * ALTO) / (particulas.length * temperatura.valor) : null);\n    if (t > 0.5 && t - ultimoPunto >= 0.1) {\n      ultimoPunto = t;\n      lab.punto(\"presion_t\", t, presion);\n    }\n  },\n  dibujar: function (d) {\n    d.mundo(-0.5, 9, -0.5, ALTO + 0.5, { ejes: false });\n    d.limpiar();\n    var ancho = volumen.valor;\n    d.rect(0, 0, 8.5, ALTO, { color: \"ninguno\", relleno: \"#f3f6f8\" });\n    d.rect(0, 0, ancho, ALTO, { color: \"tinta\", grosor: 3, relleno: \"#ffffff\" });\n    // Pistón\n    d.rect(ancho, -0.2, 0.25, ALTO + 0.4, { relleno: \"#94a3b8\", color: \"tinta\" });\n    d.linea(ancho + 0.25, ALTO / 2, 8.8, ALTO / 2, { color: \"tinta\", grosor: 4 });\n    var vRef = rapidezTermica(300);\n    for (var i = 0; i < particulas.length; i++) {\n      var p = particulas[i];\n      var v = Math.hypot(p.vx, p.vy) / (vRef * 2.2);\n      var r = Math.round(40 + Math.min(1, v) * 200);\n      var b = Math.round(230 - Math.min(1, v) * 190);\n      d.circulo(p.x, p.y, 5, { pixeles: true, relleno: \"rgb(\" + r + \",80,\" + b + \")\", color: \"ninguno\" });\n    }\n    d.texto(0.1, ALTO + 0.3, \"Blue: slow, red: fast. Drag the piston\", { color: \"suave\", tamano: 12 });\n  },\n  // Arrastrar el pistón cambia el volumen\n  tocar: {\n    inicio: function (px) {\n      if (Math.abs(px - volumen.valor) > 0.6) return false;\n    },\n    mover: function (px) {\n      lab.fijar(\"volumen\", Math.round(Math.min(8, Math.max(2, px)) * 2) / 2);\n    },\n  },\n});\n",
+ "pruebas": [
+  {
+   "descripcion": "PV / NT at 300 K",
+   "cambios": [
+    {
+     "id": "temperatura",
+     "valor": 300
+    },
+    {
+     "id": "particulas",
+     "valor": 250
+    },
+    {
+     "id": "volumen",
+     "valor": 6
+    }
+   ],
+   "segundos": 12,
+   "medidor": "pv_nt",
+   "modo": "promedio",
+   "calculo": "In 2D, P·A = N⟨v²⟩/2 and here ⟨v²⟩ = 0.0156·T, with pressure shown ×10: PV/NT = 0.078",
+   "esperado": 0.078,
+   "margen": 0.008
+  },
+  {
+   "descripcion": "PV / NT at 900 K in half the box",
+   "cambios": [
+    {
+     "id": "temperatura",
+     "valor": 900
+    },
+    {
+     "id": "particulas",
+     "valor": 200
+    },
+    {
+     "id": "volumen",
+     "valor": 3
+    }
+   ],
+   "segundos": 12,
+   "medidor": "pv_nt",
+   "modo": "promedio",
+   "calculo": "Same constant even when T, V and N change: PV/NT = 0.078",
+   "esperado": 0.078,
+   "margen": 0.008
+  },
+  {
+   "descripcion": "Average speed at 400 K",
+   "cambios": [
+    {
+     "id": "temperatura",
+     "valor": 400
+    },
+    {
+     "id": "particulas",
+     "valor": 250
+    },
+    {
+     "id": "volumen",
+     "valor": 6
+    }
+   ],
+   "segundos": 2,
+   "medidor": "rapidez",
+   "modo": "promedio",
+   "calculo": "⟨|v|⟩ = 0.12 √T = 0.12 · 20 = 2.4 m/s",
+   "esperado": 2.4,
+   "margen": 0.15
+  }
+ ],
+ "idioma": "en"
+}

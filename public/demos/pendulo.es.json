@@ -1,0 +1,146 @@
+{
+ "titulo": "Péndulo simple",
+ "tema": "Péndulo",
+ "resumen": "Un péndulo que se suelta desde un ángulo. Se mide su periodo y se compara con la fórmula 2π√(L/g), con fricción y en otros planetas.",
+ "conceptos": [
+  "Movimiento oscilatorio",
+  "Periodo T = 2π√(L/g)",
+  "Aproximación de ángulos pequeños",
+  "Amortiguamiento"
+ ],
+ "experimentos": [
+  {
+   "titulo": "Cuerda más larga",
+   "pregunta": "Si duplicamos el largo de la cuerda, ¿qué le pasa al periodo?",
+   "opciones": [
+    "Se duplica",
+    "Aumenta unas 1.4 veces",
+    "No cambia"
+   ],
+   "cambios": [
+    {
+     "id": "largo",
+     "valor": 3
+    }
+   ],
+   "observar": "El periodo va con la raíz del largo: √2 ≈ 1.41 veces más."
+  },
+  {
+   "titulo": "Ángulo inicial",
+   "pregunta": "¿El periodo depende del ángulo desde el que lo sueltas?",
+   "opciones": [
+    "Sí, mucho",
+    "Casi no, en ángulos chicos",
+    "Se duplica"
+   ],
+   "cambios": [
+    {
+     "id": "angulo",
+     "valor": 10
+    }
+   ],
+   "observar": "En ángulos chicos el periodo casi no cambia; en ángulos grandes crece un poco."
+  },
+  {
+   "titulo": "En la Luna",
+   "pregunta": "Si lo llevamos a la Luna, ¿cómo oscila?",
+   "opciones": [
+    "Más rápido",
+    "Más lento",
+    "Igual"
+   ],
+   "cambios": [
+    {
+     "id": "planeta",
+     "valor": "Luna"
+    }
+   ],
+   "observar": "Con menos gravedad el periodo crece: unas 2.5 veces más lento."
+  }
+ ],
+ "codigo": "// Péndulo simple, con fricción opcional\nvar largo = lab.parametro(\"largo\", { nombre: \"Largo de la cuerda\", min: 0.2, max: 3, paso: 0.1, valor: 1.5, unidad: \"m\", limites: [0.05, 20] });\nvar inicial = lab.parametro(\"angulo\", { nombre: \"Ángulo inicial\", min: 5, max: 80, paso: 1, valor: 30, unidad: \"°\", limites: [1, 175] });\nvar friccion = lab.parametro(\"friccion\", { nombre: \"Fricción\", min: 0, max: 0.6, paso: 0.05, valor: 0, unidad: \"1/s\", limites: [0, 5], ideal: 0, real: 0.15 });\nvar planeta = lab.parametro(\"planeta\", { nombre: \"Gravedad de\", opciones: [\"Tierra\", \"Luna\", \"Marte\"], valor: \"Tierra\" });\n\nlab.medidor(\"periodo\", { nombre: \"Periodo medido\", unidad: \"s\", decimales: 3 });\nlab.medidor(\"teorico\", { nombre: \"Periodo 2π√(L/g)\", unidad: \"s\", decimales: 3 });\nlab.medidor(\"angulo\", { nombre: \"Ángulo actual\", unidad: \"°\", decimales: 1 });\nlab.grafica(\"angulo_t\", { titulo: \"Ángulo contra tiempo\", x: \"t (s)\", y: \"θ (°)\" });\n\nvar GRAVEDAD = { Tierra: 9.81, Luna: 1.62, Marte: 3.71 };\nvar theta, omega, cruces, ultimoPunto, estela;\nvar lado = 1; // de qué lado se soltó\n\nlab.simulacion({\n  esperarInicio: true,\n  textoInicio: \"Soltar\",\n  preparar: function () {\n    theta = (lado * inicial.valor * Math.PI) / 180;\n    omega = 0;\n    cruces = [];\n    ultimoPunto = -1;\n    estela = [];\n    lab.medir(\"teorico\", 2 * Math.PI * Math.sqrt(largo.valor / GRAVEDAD[planeta.valor]));\n  },\n  paso: function (dt, t) {\n    var g = GRAVEDAD[planeta.valor];\n    var antes = theta;\n    // Runge-Kutta 4\n    var f = function (th, om) {\n      return [om, -(g / largo.valor) * Math.sin(th) - friccion.valor * om];\n    };\n    var k1 = f(theta, omega);\n    var k2 = f(theta + (k1[0] * dt) / 2, omega + (k1[1] * dt) / 2);\n    var k3 = f(theta + (k2[0] * dt) / 2, omega + (k2[1] * dt) / 2);\n    var k4 = f(theta + k3[0] * dt, omega + k3[1] * dt);\n    theta += (dt / 6) * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]);\n    omega += (dt / 6) * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]);\n    // Periodo: dos veces el tiempo entre cruces\n    if ((antes < 0 && theta >= 0) || (antes > 0 && theta <= 0)) {\n      cruces.push(t + (dt * antes) / (antes - theta)); // cruce interpolado\n      if (cruces.length >= 2) lab.medir(\"periodo\", 2 * (cruces[cruces.length - 1] - cruces[cruces.length - 2]));\n    }\n    lab.medir(\"angulo\", (theta * 180) / Math.PI);\n    if (t - ultimoPunto >= 0.03) {\n      ultimoPunto = t;\n      lab.punto(\"angulo_t\", t, (theta * 180) / Math.PI);\n    }\n  },\n  dibujar: function (d) {\n    var L = largo.valor;\n    d.mundo(-3.4, 3.4, -3.4, 0.4, { ejes: false });\n    d.limpiar();\n    var bx = L * Math.sin(theta);\n    var by = -L * Math.cos(theta);\n    estela.push([bx, by]);\n    if (estela.length > 90) estela.shift();\n    if (lab.esperando) {\n      // Arco del recorrido\n      var arco = [];\n      var t0 = (inicial.valor * Math.PI) / 180;\n      for (var k = 0; k <= 40; k++) {\n        var th = lado * (t0 - (2 * t0 * k) / 40);\n        arco.push([L * Math.sin(th), -L * Math.cos(th)]);\n      }\n      d.puntitos(arco, { color: \"azul\", separacion: 13, radio: 3, iguales: true, opacidad: 0.55 });\n      d.texto(0, 0.25, \"Jala la bola para cambiar el ángulo y el largo\", { color: \"suave\", tamano: 13, alinear: \"centro\" });\n      estela.length = 0;\n    }\n    d.linea(-0.6, 0, 0.6, 0, { color: \"tinta\", grosor: 5 });\n    d.linea(0, 0, 0, -L - 0.2, { color: \"suave\", grosor: 1, guion: true });\n    d.trazo(estela, { color: \"#bcd3f7\", grosor: 3 });\n    d.linea(0, 0, bx, by, { color: \"tinta\", grosor: 2 });\n    d.circulo(0, 0, 4, { pixeles: true, relleno: \"tinta\" });\n    d.circulo(bx, by, 0.09 + L * 0.03, { relleno: \"naranja\", color: \"tinta\" });\n    var thetaGrados = Math.round((theta * 180) / Math.PI);\n    d.texto(0.12, -0.35, \"θ = \" + thetaGrados + \"°\", { color: \"azul\", tamano: 14, negritas: true });\n  },\n  // Arrastrar la bola cambia ángulo y largo\n  tocar: {\n    inicio: function (px, py) {\n      var bx = largo.valor * Math.sin(theta);\n      var by = -largo.valor * Math.cos(theta);\n      if (Math.hypot(px - bx, py - by) > 0.6) return false;\n    },\n    mover: function (px, py) {\n      var ang = (Math.atan2(px, -py) * 180) / Math.PI;\n      var signo = ang < 0 ? -1 : 1;\n      lab.fijar(\"angulo\", Math.round(Math.min(80, Math.max(5, Math.abs(ang)))));\n      lab.fijar(\"largo\", Math.round(Math.min(3, Math.max(0.2, Math.hypot(px, py))) * 10) / 10);\n      lado = signo;\n    },\n  },\n});\n",
+ "pruebas": [
+  {
+   "descripcion": "Periodo en ángulo chico",
+   "cambios": [
+    {
+     "id": "largo",
+     "valor": 1.5
+    },
+    {
+     "id": "angulo",
+     "valor": 5
+    },
+    {
+     "id": "friccion",
+     "valor": 0
+    },
+    {
+     "id": "planeta",
+     "valor": "Tierra"
+    }
+   ],
+   "segundos": 8,
+   "medidor": "periodo",
+   "modo": "final",
+   "calculo": "T = 4√(L/g) · K(sen 2.5°) = 2.458 s, casi igual a 2π√(L/g)",
+   "esperado": 2.458,
+   "margen": 0.005
+  },
+  {
+   "descripcion": "Periodo soltándolo desde 80°",
+   "cambios": [
+    {
+     "id": "largo",
+     "valor": 1
+    },
+    {
+     "id": "angulo",
+     "valor": 80
+    },
+    {
+     "id": "friccion",
+     "valor": 0
+    },
+    {
+     "id": "planeta",
+     "valor": "Tierra"
+    }
+   ],
+   "segundos": 8,
+   "medidor": "periodo",
+   "modo": "final",
+   "calculo": "T = 4√(L/g) · K(sen 40°) = 2.282 s, un 14% más que 2π√(L/g)",
+   "esperado": 2.282,
+   "margen": 0.005
+  },
+  {
+   "descripcion": "Periodo en la Luna",
+   "cambios": [
+    {
+     "id": "largo",
+     "valor": 1
+    },
+    {
+     "id": "angulo",
+     "valor": 10
+    },
+    {
+     "id": "friccion",
+     "valor": 0
+    },
+    {
+     "id": "planeta",
+     "valor": "Luna"
+    }
+   ],
+   "segundos": 15,
+   "medidor": "periodo",
+   "modo": "final",
+   "calculo": "T = 4√(L/g) · K(sen 5°) = 4.946 s",
+   "esperado": 4.946,
+   "margen": 0.01
+  }
+ ],
+ "idioma": "es"
+}

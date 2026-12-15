@@ -1,0 +1,30 @@
+{
+  "name": "probeta",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "tsc --noEmit",
+    "postinstall": "node scripts/preparar-mediapipe.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "@fontsource/atkinson-hyperlegible-next": "^5.3.1",
+    "@fontsource/bricolage-grotesque": "^5.3.2",
+    "@mediapipe/tasks-vision": "^1.4.0",
+    "katex": "^0.19.1",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@types/katex": "^0.16.8",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "typescript": "^5"
+  }
+}

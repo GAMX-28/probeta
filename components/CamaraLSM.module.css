@@ -1,0 +1,284 @@
+.caja {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1.5px solid #14262f;
+  border-radius: 8px;
+  background: #fff;
+  color: #14262f;
+  font-family: var(--ui, system-ui, sans-serif);
+}
+
+.encabezado {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.encabezado h2 {
+  margin: 0;
+  font: 700 16px/1.2 var(--titulo, system-ui, sans-serif);
+}
+
+.encabezado span {
+  font-size: 12px;
+  color: #6b7c86;
+}
+
+.video {
+  position: relative;
+}
+
+.camara {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #0f2430;
+  /* En espejo */
+  transform: scaleX(-1);
+}
+
+.camara video,
+.camara canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.estado {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  text-align: center;
+  color: #fff;
+  font-size: 14px;
+  transform: scaleX(-1);
+}
+
+.aviso {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: #fde047;
+  color: #14262f;
+  font: 700 20px/1.2 var(--titulo, system-ui, sans-serif);
+  white-space: nowrap;
+  border: 1.5px solid #14262f;
+  animation: aparece 0.2s ease-out;
+}
+
+@keyframes aparece {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+}
+
+.lectura {
+  display: grid;
+  gap: 6px;
+  min-height: 40px;
+  font-size: 14px;
+}
+
+.lecturaTexto small {
+  color: #6b7c86;
+  font-variant-numeric: tabular-nums;
+}
+
+.tenue {
+  color: #6b7c86;
+}
+
+.barra {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: #dbe7e3;
+  overflow: hidden;
+}
+
+.barra span {
+  display: block;
+  height: 100%;
+  background: #14262f;
+  transition: width 0.08s linear;
+}
+
+.soloLector {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  margin: 0;
+}
+
+.deletreo {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 2px solid #14262f;
+  border-radius: 8px;
+  background: #fffbe0;
+}
+
+.etiquetaDeletreo {
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.texto {
+  font: 700 26px/1.2 var(--titulo, system-ui, sans-serif);
+  letter-spacing: 0.08em;
+  word-break: break-all;
+  min-height: 32px;
+}
+
+.cursor {
+  display: inline-block;
+  width: 3px;
+  height: 26px;
+  margin-left: 3px;
+  vertical-align: -4px;
+  background: #14262f;
+  animation: parpadeo 1s steps(1) infinite;
+}
+
+@keyframes parpadeo {
+  50% {
+    opacity: 0;
+  }
+}
+
+.ayuda {
+  margin: 0;
+  font-size: 13px;
+  color: #3d5260;
+}
+
+.botones {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.botones button {
+  border: 1.5px solid #14262f;
+  border-radius: 8px;
+  background: #fff;
+  padding: 5px 12px;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.botones .principal {
+  background: #14262f;
+  color: #f4f7f5;
+  font-weight: 700;
+}
+
+.botones button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.lista summary {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.gestos {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.gestos li {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  gap: 8px;
+  align-items: center;
+}
+
+.gestos span {
+  display: grid;
+  font-size: 13px;
+  color: #3d5260;
+  line-height: 1.3;
+}
+
+.gestos b {
+  color: #14262f;
+  font-size: 14px;
+}
+
+.subtitulo {
+  margin: 8px 0 4px;
+  font-size: 13px;
+  color: #3d5260;
+}
+
+.letras {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 6px;
+}
+
+.letras li {
+  display: grid;
+  justify-items: center;
+  font-size: 13px;
+}
+
+.mini {
+  width: 34px;
+  height: 34px;
+  border: 1.5px solid #dbe7e3;
+  border-radius: 6px;
+  background: #f4f7f5;
+}
+
+.mini path {
+  fill: none;
+  stroke: #14262f;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.nota {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #6b7c86;
+}
+
+.caja button:focus-visible,
+.lista summary:focus-visible {
+  outline: 3px solid #2463eb;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aviso,
+  .cursor {
+    animation: none;
+  }
+}
