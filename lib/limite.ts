@@ -31,19 +31,32 @@ const MENSAJES = {
     sinLlave: "Falta ANTHROPIC_API_KEY en .env.local. Mientras, prueba los laboratorios de ejemplo.",
     fallo: "Algo falló del lado del servidor. Intenta otra vez.",
     limite: "Vas muy rápido. Espera unos minutos y vuelve a intentarlo.",
+    sinSaldo: "La demo pública llegó a su límite de uso. Mientras, abre uno de los laboratorios de ejemplo.",
   },
   en: {
     sinLlave: "ANTHROPIC_API_KEY is missing in .env.local. Meanwhile, try the ready-made labs.",
     fallo: "Something failed on the server. Try again.",
     limite: "Too many requests in a row. Wait a few minutes and try again.",
+    sinSaldo: "The public demo hit its usage limit. Meanwhile, open one of the ready-made labs.",
   },
 };
 
 export const limiteJson = (idioma: Idioma) => Response.json({ error: MENSAJES[idioma].limite }, { status: 429 });
 
+// Saldo o límite de gasto de la API agotado
+const sinSaldo = (m: string) => /credit balance|usage limit|spend limit|billing/i.test(m);
+
+// El texto de error para el alumno, con el detalle real en desarrollo
+export function mensajeFallo(e: unknown, idioma: Idioma, porDefecto: string) {
+  const m = e instanceof Error ? e.message : String(e);
+  if (sinSaldo(m)) return MENSAJES[idioma].sinSaldo;
+  return porDefecto + (process.env.NODE_ENV === "development" ? ` (${m.slice(0, 400)})` : "");
+}
+
 export function errorJson(e: unknown, idioma: Idioma = "es") {
   const m = e instanceof Error ? e.message : String(e);
   if (m === "SIN_LLAVE") return Response.json({ error: MENSAJES[idioma].sinLlave }, { status: 503 });
+  if (sinSaldo(m)) return Response.json({ error: MENSAJES[idioma].sinSaldo }, { status: 503 });
   console.error(e);
   // En desarrollo muestra el error real
   const detalle = process.env.NODE_ENV === "development" ? ` (${m.slice(0, 400)})` : "";

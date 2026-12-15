@@ -1,5 +1,5 @@
 import { generarSimulacion } from "@/lib/claude";
-import { dentroDelLimite, errorJson, ipDe, limiteJson } from "@/lib/limite";
+import { dentroDelLimite, errorJson, ipDe, limiteJson, mensajeFallo } from "@/lib/limite";
 import type { Idioma } from "@/lib/tipos";
 
 export const maxDuration = 120;
@@ -47,9 +47,8 @@ export async function POST(req: Request) {
           control.enqueue(cod.encode(JSON.stringify(value) + "\n"));
         } catch (e) {
           console.error(e);
-          const error = idioma === "en" ? "The simulation couldn't be generated. Try again." : "No se pudo generar la simulación. Intenta otra vez.";
-          const detalle = process.env.NODE_ENV === "development" ? ` (${String(e instanceof Error ? e.message : e).slice(0, 400)})` : "";
-          control.enqueue(cod.encode(JSON.stringify({ tipo: "error", error: error + detalle }) + "\n"));
+          const error = mensajeFallo(e, idioma, idioma === "en" ? "The simulation couldn't be generated. Try again." : "No se pudo generar la simulación. Intenta otra vez.");
+          control.enqueue(cod.encode(JSON.stringify({ tipo: "error", error }) + "\n"));
           parar();
           control.close();
         }
