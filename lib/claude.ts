@@ -851,35 +851,74 @@ export function limpiarClase(o: Record<string, unknown>, idioma: Idioma): Clase 
 
 export type PiezaClase = { tipo: "avance"; clase: Clase } | { tipo: "clase"; clase: Clase } | { tipo: "progreso"; pensando: number; texto: number; intento: number; nota?: string };
 
+// Si se corta a medio plan, se puede volver a intentar
+function reintentable(e: unknown) {
+  const m = String((e as Error)?.message ?? e);
+  if (/credit|balance|SIN_LLAVE|abort/i.test(m)) return false;
+  const s = (e as { status?: number })?.status;
+  return !s || s === 408 || s === 409 || s === 429 || s >= 500;
+}
+
+// Pide solo los pasos que faltan, sin cambiar los que ya se vieron
+function continuar(idioma: Idioma, previos: Record<string, unknown>[]) {
+  const total = `${previos.length + 1} a 7`;
+  return idioma === "en"
+    ? `These steps of the class were already shown to the student, keep them exactly as they are:\n${JSON.stringify(previos)}\n\nIn "pasos" write ONLY the steps that come after them, so the whole class has ${total} steps. Same title, subject and summary.`
+    : `Estos pasos de la clase ya los vio el alumno, déjalos tal cual:\n${JSON.stringify(previos)}\n\nEn "pasos" escribe SOLO los pasos que siguen, para que la clase completa tenga de ${total} pasos. Mismo título, materia y resumen.`;
+}
+
 // Planea la clase en vivo
 export async function* planearClase(p: { tema: string; idioma: Idioma; imagen?: { datos: string; tipo: "image/jpeg" | "image/png" | "image/webp" } }): AsyncGenerator<PiezaClase> {
   const contenido: Anthropic.ContentBlockParam[] = [];
   if (p.imagen) contenido.push({ type: "image", source: { type: "base64", media_type: p.imagen.tipo, data: p.imagen.datos } });
   contenido.push({ type: "text", text: `${p.tema ? `Tema de la clase: ${p.tema}` : "Arma la clase a partir de la foto."}\n\n${recordatorio(p.idioma, "clase")}` });
 
-  let ultimoEnvio = 0;
-  let ultimosPasos = -1;
-  for await (const e of flujoConHerramienta({
-    model: MODELO_SIM,
-    max_tokens: 12000,
-    system: reglasClase(p.idioma, !!p.imagen),
-    herramienta: herramientaClase,
-    rapido: true,
-    messages: [{ role: "user", content: contenido }],
-  })) {
-    if (e.tipo === "progreso") yield e;
-    else if (e.tipo === "avance") {
-      const ahora = Date.now();
-      const n = Array.isArray(e.parcial.pasos) ? e.parcial.pasos.length : 0;
-      if (ahora - ultimoEnvio > 400 || n !== ultimosPasos) {
-        ultimoEnvio = ahora;
-        ultimosPasos = n;
-        yield { tipo: "avance", clase: limpiarClase(e.parcial, p.idioma) };
+  // Lo que ya se mandó completo, por si hay que seguir en otro intento
+  let previos: Record<string, unknown>[] = [];
+  let cabeza: Record<string, unknown> = {};
+  for (let intento = 0; ; intento++) {
+    const pedido: Anthropic.ContentBlockParam[] = previos.length ? [...contenido, { type: "text", text: continuar(p.idioma, previos) }] : contenido;
+    const unir = (o: Record<string, unknown>): Record<string, unknown> =>
+      previos.length ? { ...o, ...cabeza, pasos: [...previos, ...(Array.isArray(o.pasos) ? o.pasos : [])] } : o;
+    let visto: Record<string, unknown> = {};
+    let ultimoEnvio = 0;
+    let ultimosPasos = -1;
+    try {
+      for await (const e of flujoConHerramienta({
+        model: MODELO_SIM,
+        max_tokens: 12000,
+        system: reglasClase(p.idioma, !!p.imagen),
+        herramienta: herramientaClase,
+        rapido: true,
+        messages: [{ role: "user", content: pedido }],
+      })) {
+        if (e.tipo === "progreso") yield e;
+        else if (e.tipo === "avance") {
+          visto = unir(e.parcial);
+          const ahora = Date.now();
+          const n = Array.isArray(visto.pasos) ? visto.pasos.length : 0;
+          // En otro intento no manda nada hasta que haya un paso nuevo, para no quitar pasos ya vistos
+          if (previos.length && n <= previos.length) continue;
+          if (ahora - ultimoEnvio > 400 || n !== ultimosPasos) {
+            ultimoEnvio = ahora;
+            ultimosPasos = n;
+            yield { tipo: "avance", clase: limpiarClase(visto, p.idioma) };
+          }
+        } else {
+          const clase = limpiarClase(unir(e.entrada), p.idioma);
+          if (!clase.pasos.length) throw new Error("La clase llegó sin pasos");
+          yield { tipo: "clase", clase };
+        }
       }
-    } else {
-      const clase = limpiarClase(e.entrada, p.idioma);
-      if (!clase.pasos.length) throw new Error("La clase llegó sin pasos");
-      yield { tipo: "clase", clase };
+      return;
+    } catch (err) {
+      if (intento >= 2 || !reintentable(err)) throw err;
+      console.error("clase cortada, otro intento", err);
+      // Los pasos completos son todos menos el último, que pudo quedar a medias
+      const completos = Array.isArray(visto.pasos) ? (visto.pasos as Record<string, unknown>[]).slice(0, -1) : [];
+      if (completos.length > previos.length) previos = completos;
+      cabeza = { titulo: visto.titulo ?? cabeza.titulo, materia: visto.materia ?? cabeza.materia, resumen: visto.resumen ?? cabeza.resumen };
+      yield { tipo: "progreso", pensando: 0, texto: 0, intento, nota: "otra vez" };
     }
   }
 }
