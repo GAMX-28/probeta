@@ -669,11 +669,13 @@ export default function Laboratorio() {
         body: JSON.stringify({ idioma: idiomaRef.current, titulo: s.titulo, estado: estadoTexto(), imagen }),
       });
       const d = await r.json();
+      // Si ya cambió de laboratorio, la descripción ya no aplica
+      if (simRef.current !== s) return;
       if (!r.ok) throw new Error(d.error || "Error");
       setDescripcion(d.texto);
       decirEnVoz(d.texto);
     } catch (e) {
-      setDescripcion(e instanceof Error ? e.message : String(e));
+      if (simRef.current === s) setDescripcion(e instanceof Error ? e.message : String(e));
     } finally {
       setDescribiendo(false);
     }
@@ -732,6 +734,7 @@ export default function Laboratorio() {
     setSimPrueba(comprobada === null && s.pruebas?.length ? s : null);
     setSimPendiente(null);
     setPrediccion(null);
+    setDescripcion("");
     simRef.current = s;
     setSim(s);
     setFase("lab");
@@ -1380,9 +1383,11 @@ export default function Laboratorio() {
     oido.current?.cancelar();
     oido.current = null;
     setFase("inicio");
+    simRef.current = null;
     setSim(null);
     setDefs(null);
     setPrediccion(null);
+    setDescripcion("");
     setAnimo("quieta");
   };
 
