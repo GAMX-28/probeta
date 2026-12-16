@@ -100,12 +100,16 @@ lab.simulacion({
     d.rect(ancho, -0.2, 0.25, ALTO + 0.4, { relleno: "#94a3b8", color: "tinta" });
     d.linea(ancho + 0.25, ALTO / 2, 8.8, ALTO / 2, { color: "tinta", grosor: 4 });
     var vRef = rapidezTermica(300);
+    // Radio en metros, para que ninguna se dibuje encima de la pared
+    var rm = 6.5 / d.escala(1);
     for (var i = 0; i < particulas.length; i++) {
       var p = particulas[i];
       var v = Math.hypot(p.vx, p.vy) / (vRef * 2.2);
       var r = Math.round(40 + Math.min(1, v) * 200);
       var b = Math.round(230 - Math.min(1, v) * 190);
-      d.circulo(p.x, p.y, 5, { pixeles: true, relleno: "rgb(" + r + ",80," + b + ")", color: "ninguno" });
+      var cx = Math.min(ancho - rm, Math.max(rm, p.x));
+      var cy = Math.min(ALTO - rm, Math.max(rm, p.y));
+      d.circulo(cx, cy, 5, { pixeles: true, relleno: "rgb(" + r + ",80," + b + ")", color: "ninguno" });
     }
     d.texto(0.1, ALTO + 0.3, "Azul: lentas, rojo: rápidas. Arrastra el pistón", { color: "suave", tamano: 12 });
   },

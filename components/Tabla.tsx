@@ -62,6 +62,7 @@ export default function Tabla({
   alAnotar,
   alBorrar,
   alLimpiar,
+  hayDatos = true,
 }: {
   defs: Definiciones;
   filas: Medicion[];
@@ -69,6 +70,7 @@ export default function Tabla({
   alAnotar: () => void;
   alBorrar: (n: number) => void;
   alLimpiar: () => void;
+  hayDatos?: boolean;
 }) {
   const tx = T[idioma];
 
@@ -108,7 +110,7 @@ export default function Tabla({
     <section className="tabla" aria-label={tx.titulo}>
       <div className="tabla-cabeza">
         <h2>{tx.titulo}</h2>
-        <button className="control-boton" onClick={alAnotar}>
+        <button className="control-boton" onClick={alAnotar} disabled={!hayDatos}>
           {tx.anotar}
         </button>
         {filas.length > 0 && (

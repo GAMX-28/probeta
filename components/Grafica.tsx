@@ -46,9 +46,14 @@ export default function Grafica({ def, puntos, version, dispersion = false }: { 
       ymax += 0.5;
       ymin -= 0.5;
     }
-    const margen = (ymax - ymin) * 0.08;
+    const margen = puntos.length ? (ymax - ymin) * 0.08 : 0;
     ymin -= margen;
     ymax += margen;
+    // Marcas redondas: pasos de 1, 2, 2.5 o 5 por potencia de diez
+    const paso = pasoRedondo((ymax - ymin) / 5);
+    ymin = Math.floor(ymin / paso + 1e-9) * paso;
+    ymax = Math.ceil(ymax / paso - 1e-9) * paso;
+    const decimales = Math.max(0, -Math.floor(Math.log10(paso) + 1e-9) + (paso / Math.pow(10, Math.floor(Math.log10(paso))) === 2.5 ? 1 : 0));
     if (dispersion) {
       const mx = (xmax - xmin) * 0.06;
       xmin -= mx;
@@ -61,15 +66,15 @@ export default function Grafica({ def, puntos, version, dispersion = false }: { 
     ctx.fillStyle = "#6b7c86";
     ctx.strokeStyle = "rgba(20, 38, 47, 0.08)";
     ctx.lineWidth = 1;
-    for (let i = 0; i <= 4; i++) {
-      const vy = ymin + ((ymax - ymin) * i) / 4;
+    for (let vy = ymin; vy <= ymax + paso * 1e-6; vy += paso) {
       ctx.beginPath();
       ctx.moveTo(izq, Y(vy));
       ctx.lineTo(w - der, Y(vy));
       ctx.stroke();
       ctx.textAlign = "right";
       ctx.textBaseline = "middle";
-      ctx.fillText(redondo(vy), izq - 6, Y(vy));
+      const texto = Math.abs(vy) < paso * 1e-6 ? "0" : vy.toFixed(decimales);
+      ctx.fillText(texto, izq - 6, Y(vy));
     }
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
@@ -121,7 +126,14 @@ export default function Grafica({ def, puntos, version, dispersion = false }: { 
   );
 }
 
+function pasoRedondo(bruto: number) {
+  const p = Math.pow(10, Math.floor(Math.log10(bruto)));
+  const f = bruto / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+}
+
 function redondo(v: number) {
+  if (Math.abs(v) < 1e-9) return "0";
   const a = Math.abs(v);
   if (a >= 1000) return v.toFixed(0);
   if (a >= 10) return v.toFixed(1);

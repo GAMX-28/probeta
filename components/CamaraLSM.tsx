@@ -32,6 +32,15 @@ const T = {
     grabadas: "También uso las señas que grabaste.",
     faltan: "Para el abecedario completo y señas con movimiento, grábalas en /senas.",
     privacidad: "El video no sale de tu computadora.",
+    pista: "Índice arriba para deletrear una pregunta.",
+    pistaVoz: "Índice arriba y di tu pregunta en voz alta.",
+    indiceComo: "Índice arriba",
+    enVoz: "En voz alta",
+    deletrear: "Deletreando",
+    teEscucho: "Te escucho",
+    pistaDeletreo: (l: string) => `Por ahora lee ${l}. Las demás, escríbelas en el chat.`,
+    verSenas: "Ver señas",
+    cerrar: "Cerrar",
     gestos: {
       PULGAR_ARRIBA: "Pulgar arriba",
       PALMA: "Mano abierta",
@@ -69,6 +78,15 @@ const T = {
     grabadas: "I also use the signs you recorded.",
     faltan: "For the full alphabet and signs with movement, record them at /senas.",
     privacidad: "The video never leaves your computer.",
+    pista: "Index up to spell a question.",
+    pistaVoz: "Index up, then say your question out loud.",
+    indiceComo: "Index up",
+    enVoz: "Out loud",
+    deletrear: "Spell it",
+    teEscucho: "Listening",
+    pistaDeletreo: (l: string) => `For now it reads ${l}. Type any other letter in the chat.`,
+    verSenas: "Show signs",
+    cerrar: "Close",
     gestos: {
       PULGAR_ARRIBA: "Thumb up",
       PALMA: "Open hand",
@@ -104,11 +122,13 @@ type Props = {
   idioma: Idioma;
   activa: boolean;
   alComando: (c: ComandoLSM) => void;
+  // Si existe, el índice arriba abre el micrófono en vez del deletreo
+  alPreguntaVoz?: () => void;
   // Texto deletreado; terminado al enviar o cancelar
   alDeletreo: (texto: string, terminado: boolean) => void;
 };
 
-export default function CamaraLSM({ idioma, activa, alComando, alDeletreo }: Props) {
+export default function CamaraLSM({ idioma, activa, alComando, alPreguntaVoz, alDeletreo }: Props) {
   const tx = T[idioma];
   const [dataset, setDataset] = useState<Dataset | null>(null);
   const lector = useMemo(() => new LectorLSM(dataset), [dataset]);
@@ -116,10 +136,26 @@ export default function CamaraLSM({ idioma, activa, alComando, alDeletreo }: Pro
   const [texto, setTexto] = useState("");
   const [lectura, setLectura] = useState<LecturaLSM | null>(null);
   const [aviso, setAviso] = useState<{ texto: string; n: number } | null>(null);
+  const [verLista, setVerLista] = useState(false);
   const ultimaLectura = useRef(0);
 
-  const avisos = useRef({ alComando, alDeletreo });
-  avisos.current = { alComando, alDeletreo };
+  const avisos = useRef({ alComando, alDeletreo, alPreguntaVoz });
+  avisos.current = { alComando, alDeletreo, alPreguntaVoz };
+  // Qué hace el índice arriba: preguntar en voz alta o deletrear
+  const [indice, setIndice] = useState<"voz" | "deletreo">("voz");
+  const indiceRef = useRef(indice);
+  indiceRef.current = alPreguntaVoz ? indice : "deletreo";
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("probeta-indice") === "deletreo") setIndice("deletreo");
+    } catch {}
+  }, []);
+  const elegirIndice = (v: "voz" | "deletreo") => {
+    setIndice(v);
+    try {
+      localStorage.setItem("probeta-indice", v);
+    } catch {}
+  };
   const textoRef = useRef("");
   textoRef.current = texto;
 
@@ -154,6 +190,11 @@ export default function CamaraLSM({ idioma, activa, alComando, alDeletreo }: Pro
       avisar(tx.acciones[e.accion] ?? e.accion);
       switch (e.accion) {
         case "preguntar":
+          if (indiceRef.current === "voz" && avisos.current.alPreguntaVoz) {
+            avisar(tx.teEscucho);
+            avisos.current.alPreguntaVoz();
+            break;
+          }
           setModo("deletreo");
           cambiarTexto("");
           break;
@@ -211,38 +252,63 @@ export default function CamaraLSM({ idioma, activa, alComando, alDeletreo }: Pro
     <section className={s.caja} aria-label={tx.titulo}>
       <div className={s.encabezado}>
         <h2>{tx.titulo}</h2>
-        <span>{tx.privacidad}</span>
+        <button type="button" className={s.verSenas} aria-expanded={verLista} onClick={() => setVerLista((v) => !v)}>
+          {verLista ? tx.cerrar : tx.verSenas}
+        </button>
       </div>
 
       <div className={s.video}>
         <CamaraManos idioma={idioma} alCuadro={alCuadro} />
+        {/* Lo que ve y cuánto falta para aceptarlo, encima del video */}
+        <div className={s.lectura} aria-hidden>
+          {lectura?.mano ? leyendo ? <b>{leyendo}</b> : <span>{tx.ve}…</span> : <span>{tx.ponMano}</span>}
+        </div>
+        <span className={s.progreso} aria-hidden style={{ width: `${Math.round((lectura?.mano && leyendo ? lectura.progreso : 0) * 100)}%` }} />
         {aviso && (
           <div key={aviso.n} className={s.aviso}>
             {aviso.texto}
           </div>
         )}
-      </div>
-
-      <div className={s.lectura} aria-hidden>
-        {lectura?.mano ? (
-          <>
-            <span className={s.lecturaTexto}>
-              {leyendo ? (
-                <>
-                  {tx.ve}: <b>{leyendo}</b> <small>({Math.round((lectura.confianza ?? 0) * 100)}%)</small>
-                </>
-              ) : (
-                <span className={s.tenue}>{tx.ve}: …</span>
-              )}
-            </span>
-            <span className={s.barra}>
-              <span style={{ width: `${Math.round((leyendo ? lectura.progreso : 0) * 100)}%` }} />
-            </span>
-          </>
-        ) : (
-          <span className={s.tenue}>{tx.ponMano}</span>
+        {verLista && (
+          <div className={s.lista}>
+            {modo === "comandos" ? (
+              <ul className={s.gestos}>
+                {GESTOS_COMANDO.map(([g, a]) => (
+                  <li key={g} title={tx.gestos[g]}>
+                    <MiniMano forma={g} />
+                    <span>{tx.acciones[a]}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <ul className={s.letras}>
+                {LETRAS_POR_REGLAS.map((l) => (
+                  <li key={l}>
+                    <MiniMano forma={l} />
+                    <b>{l}</b>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
       </div>
+
+      <p className={s.pista}>
+        {modo === "comandos" ? (indiceRef.current === "voz" ? tx.pistaVoz : tx.pista) : tx.pistaDeletreo(LETRAS_POR_REGLAS.join(" "))} {tx.privacidad}
+      </p>
+
+      {modo === "comandos" && alPreguntaVoz && (
+        <div className={s.indice} role="radiogroup" aria-label={tx.indiceComo}>
+          <span>{tx.indiceComo}</span>
+          <button role="radio" aria-checked={indice === "voz"} onClick={() => elegirIndice("voz")}>
+            {tx.enVoz}
+          </button>
+          <button role="radio" aria-checked={indice === "deletreo"} onClick={() => elegirIndice("deletreo")}>
+            {tx.deletrear}
+          </button>
+        </div>
+      )}
 
       {/* Lector de pantalla */}
       <p className={s.soloLector} aria-live="polite">
@@ -253,7 +319,7 @@ export default function CamaraLSM({ idioma, activa, alComando, alDeletreo }: Pro
         <div className={s.deletreo}>
           <span className={s.etiquetaDeletreo}>{tx.deletreando}</span>
           <div className={s.texto}>
-            {texto || " "}
+            {texto || " "}
             <i className={s.cursor} />
           </div>
           <p className={s.ayuda}>{tx.ayudaDeletreo}</p>
@@ -268,36 +334,6 @@ export default function CamaraLSM({ idioma, activa, alComando, alDeletreo }: Pro
           </div>
         </div>
       )}
-
-      <details className={s.lista}>
-        <summary>{tx.lista}</summary>
-        {modo === "comandos" ? (
-          <ul className={s.gestos}>
-            {GESTOS_COMANDO.map(([g, a]) => (
-              <li key={g}>
-                <MiniMano forma={g} />
-                <span>
-                  <b>{tx.acciones[a]}</b>
-                  {tx.gestos[g]}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <>
-            <p className={s.subtitulo}>{tx.letras}</p>
-            <ul className={s.letras}>
-              {LETRAS_POR_REGLAS.map((l) => (
-                <li key={l}>
-                  <MiniMano forma={l} />
-                  <b>{l}</b>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        <p className={s.nota}>{lector.usaGrabadas ? tx.grabadas : tx.faltan}</p>
-      </details>
     </section>
   );
 }

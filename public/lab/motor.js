@@ -70,8 +70,9 @@
     if (Array.isArray(op.limites) && op.limites.length === 2) {
       return [Math.min(num(op.limites[0], min), min), Math.max(num(op.limites[1], max), max)];
     }
+    // Sin límites declarados: tres rangos más arriba y sin cruzar el cero
     var r = max - min || 1;
-    return [min > 0 ? min / 100 : min === 0 ? 0 : min - 10 * r, max > 0 ? max * 100 : max + 10 * r];
+    return [min > 0 ? min / 10 : min === 0 ? 0 : min - 3 * r, max + 3 * r];
   }
   function valorOpcional(p, v) {
     if (v === undefined || v === null) return undefined;
@@ -116,7 +117,7 @@
     medidor: function (id, op) {
       op = op || {};
       if (!medidores[id]) ordenMedidores.push(String(id));
-      medidores[id] = { id: String(id), nombre: String(op.nombre || id), unidad: op.unidad ? String(op.unidad) : "", decimales: num(op.decimales, 2), valor: null };
+      medidores[id] = { id: String(id), nombre: String(op.nombre || id), unidad: op.unidad ? String(op.unidad) : "", decimales: Math.round(limitar(num(op.decimales, 2), 0, 6)), valor: null };
     },
     medir: function (id, v) {
       if (medidores[id]) medidores[id].valor = typeof v === "number" && isFinite(v) ? v : null;
@@ -185,6 +186,49 @@
 
   var mundo = { xmin: 0, xmax: 10, ymin: 0, ymax: 10, escala: 1, ox: 0, oy: 0, margenIzq: 0, margenAbajo: 0 };
 
+  // Lo que ya se dibujó en este cuadro, para que las etiquetas no se encimen
+  var ocupado = { formas: [], textos: [] };
+  function caja(x, y, w, h) {
+    return { x: x, y: y, w: w, h: h };
+  }
+  function chocan(a, b) {
+    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  }
+  function libre(c, conFormas) {
+    var W = lienzo.width / dpr;
+    var H = lienzo.height / dpr;
+    if (c.x < 2 || c.y < 2 || c.x + c.w > W - 2 || c.y + c.h > H - 2) return false;
+    for (var i = 0; i < ocupado.textos.length; i++) if (chocan(c, ocupado.textos[i])) return false;
+    if (conFormas) for (var j = 0; j < ocupado.formas.length; j++) if (chocan(c, ocupado.formas[j])) return false;
+    return true;
+  }
+  // Las formas chicas cuentan como ocupadas; los fondos grandes no
+  function anotarForma(x, y, w, h) {
+    var W = lienzo.width / dpr;
+    var H = lienzo.height / dpr;
+    if (w > 0 && h > 0 && w * h < W * H * 0.2) ocupado.formas.push(caja(x, y, w, h));
+  }
+  // Texto con un borde del color del fondo, se lee aunque pase sobre una línea
+  // El borde solo va en letra oscura; letra clara suele ir sobre una figura de color
+  function escribir(s, x, y) {
+    if (!esClaro(ctx.fillStyle)) {
+      ctx.save();
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = COLORES.fondo;
+      ctx.strokeText(s, x, y);
+      ctx.restore();
+    }
+    ctx.fillText(s, x, y);
+  }
+  function esClaro(c) {
+    var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(String(c)) || /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(String(c));
+    if (!m) return false;
+    var base = m[0].charAt(0) === "#" ? 16 : 10;
+    var r = parseInt(m[1], base), g = parseInt(m[2], base), b = parseInt(m[3], base);
+    return 0.299 * r + 0.587 * g + 0.114 * b > 170;
+  }
+
   function px(x) {
     return mundo.ox + (x - mundo.xmin) * mundo.escalaX;
   }
@@ -251,6 +295,8 @@
     limpiar: function (c) {
       ctx.fillStyle = color(c, COLORES.fondo);
       ctx.fillRect(0, 0, d.ancho, d.alto);
+      ocupado.formas = [];
+      ocupado.textos = [];
     },
     px: px,
     py: py,
@@ -350,7 +396,9 @@
       op = op || {};
       ctx.save();
       ctx.beginPath();
-      ctx.arc(px(x), py(y), Math.max(0.5, op.pixeles ? r : r * mundo.escalaX), 0, Math.PI * 2);
+      var R = Math.max(0.5, op.pixeles ? r : r * mundo.escalaX);
+      if (R > 6) anotarForma(px(x) - R, py(y) - R, 2 * R, 2 * R);
+      ctx.arc(px(x), py(y), R, 0, Math.PI * 2);
       if (op.relleno) {
         ctx.fillStyle = color(op.relleno);
         ctx.fill();
@@ -369,6 +417,7 @@
       var Y = py(y + h);
       var W = w * mundo.escalaX;
       var H = h * mundo.escalaY;
+      anotarForma(Math.min(X, X + W), Math.min(Y, Y + H), Math.abs(W), Math.abs(H));
       if (op.relleno) {
         ctx.fillStyle = color(op.relleno);
         ctx.fillRect(X, Y, W, H);
@@ -405,11 +454,45 @@
       ctx.lineTo(x2 - Math.cos(a + 0.4) * punta, y2 - Math.sin(a + 0.4) * punta);
       ctx.closePath();
       ctx.fill();
-      if (op.etiqueta) {
+      // Una flecha muy corta no lleva etiqueta: se encimaría con su objeto
+      if (op.etiqueta && largo >= 14) {
+        // Busca un lugar libre: después de la punta, a los lados del centro o antes de la cola
         ctx.font = "600 13px system-ui, sans-serif";
         ctx.textAlign = "left";
-        ctx.textBaseline = "bottom";
-        ctx.fillText(String(op.etiqueta), x2 + 5, y2 - 3);
+        ctx.textBaseline = "middle";
+        var s = String(op.etiqueta);
+        var w = ctx.measureText(s).width;
+        var h = 16;
+        var ux = Math.cos(a);
+        var uy = Math.sin(a);
+        var nx = -uy;
+        var ny = ux;
+        var mx = (x1 + x2) / 2;
+        var my = (y1 + y2) / 2;
+        var lejos = function (cx, cy, dirx, diry, sep) {
+          // Centro de la caja a "sep" pixeles del punto, según hacia dónde mira
+          return [cx + dirx * (sep + Math.abs(dirx) * w / 2), cy + diry * (sep + Math.abs(diry) * h / 2)];
+        };
+        var lados = ny <= 0 ? [1, -1] : [-1, 1];
+        var opciones = [
+          lejos(x2, y2, ux, uy, 6),
+          lejos(mx, my, nx * lados[0], ny * lados[0], 6),
+          lejos(mx, my, nx * lados[1], ny * lados[1], 6),
+          lejos(x1, y1, -ux, -uy, 6),
+          lejos(x2, y2, nx * lados[0], ny * lados[0], 8),
+        ];
+        var elegida = null;
+        for (var k = 0; k < opciones.length && !elegida; k++) {
+          var c = caja(opciones[k][0] - w / 2, opciones[k][1] - h / 2, w, h);
+          if (libre(c, true)) elegida = c;
+        }
+        for (var k2 = 0; k2 < opciones.length && !elegida; k2++) {
+          var c2 = caja(opciones[k2][0] - w / 2, opciones[k2][1] - h / 2, w, h);
+          if (libre(c2, false)) elegida = c2;
+        }
+        if (!elegida) elegida = caja(opciones[0][0] - w / 2, opciones[0][1] - h / 2, w, h);
+        ocupado.textos.push(elegida);
+        escribir(s, elegida.x, elegida.y + h / 2);
       }
       ctx.restore();
     },
@@ -437,7 +520,26 @@
         if (izq < 6) X += 6 - izq;
         else if (izq + w > W - 6) X -= izq + w - (W - 6);
       }
-      ctx.fillText(s, X, py(y));
+      // Si choca con otra etiqueta, se mueve arriba o abajo
+      var alto = num(op.tamano, 14) + 4;
+      var Y = py(y);
+      var desde = function (xx) {
+        return ctx.textAlign === "center" ? xx - w / 2 : ctx.textAlign === "right" ? xx - w : xx;
+      };
+      var pruebas = [0, -alto, alto, -2 * alto, 2 * alto];
+      var dy = 0;
+      for (var k = 0; k < pruebas.length; k++) {
+        var c = caja(desde(X), Y + pruebas[k] - alto / 2, w, alto);
+        var hay = false;
+        for (var m = 0; m < ocupado.textos.length; m++) if (chocan(c, ocupado.textos[m])) hay = true;
+        var H = lienzo.height / dpr;
+        if (!hay && c.y >= 0 && c.y + c.h <= H) {
+          dy = pruebas[k];
+          break;
+        }
+      }
+      ocupado.textos.push(caja(desde(X), Y + dy - alto / 2, w, alto));
+      escribir(s, X, Y + dy);
       ctx.restore();
     },
     // Resorte
@@ -498,6 +600,8 @@
           ctx.lineTo(px(mundo.xmax), py(y));
           ctx.stroke();
         }
+        // El 0 de la esquina ya lo pone el eje x
+        if (Math.abs(y - mundo.ymin) < 1e-9 && Math.abs(mundo.xmin) < 1e-9) continue;
         ctx.textAlign = "right";
         ctx.textBaseline = "middle";
         ctx.fillText(String(Math.round(y * 1000) / 1000), px(mundo.xmin) - 6, py(y));
@@ -647,6 +751,12 @@
         if (!corriendo) break;
       }
     }
+    pintar();
+    enviarEstado(false);
+  }
+
+  // Un cuadro del dibujo; también se llama al capturar, por si la pestaña está oculta y no hay cuadros
+  function pintar() {
     try {
       d.limpiar();
       if (sim && typeof sim.dibujar === "function") sim.dibujar(d, t);
@@ -655,7 +765,6 @@
       if (!dibujoFallo) reportar("dibujar", e);
       dibujoFallo = true;
     }
-    enviarEstado(false);
   }
 
   // Pruebas: corre sin dibujar, en tramos cortos
@@ -786,8 +895,11 @@
       case "parametro": {
         var p = parametros[m.id];
         if (!p) return;
-        if (p.opciones) p.valor = String(m.valor);
-        else if (p.interruptor) p.valor = !!m.valor;
+        // Una opción que no existe se ignora
+        if (p.opciones) {
+          if (p.opciones.indexOf(String(m.valor)) < 0) return;
+          p.valor = String(m.valor);
+        } else if (p.interruptor) p.valor = m.valor === true || m.valor === "true";
         else p.valor = limitar(num(Number(m.valor), p.valor), p.tope[0], p.tope[1]);
         try {
           if (sim && typeof sim.alCambiar === "function") sim.alCambiar(p.id, p.valor);
@@ -827,6 +939,8 @@
         break;
       case "captura":
         try {
+          ajustarTamano();
+          if (!probando) pintar();
           enviar({ tipo: "captura", id: m.id, imagen: lienzo.toDataURL("image/jpeg", 0.75) });
         } catch (err) {
           enviar({ tipo: "captura", id: m.id, imagen: null });

@@ -58,6 +58,9 @@ In the screenshot, a damped spring lab passes its three tests: the period, the e
 - **Captions** sentence by sentence, and a mode that only reads without voice.
 - **Natural voices** in Spanish (Mexico and Spain) and English that run in the browser with Piper. They download once and then work offline. System voices are used as a fallback.
 - **Mexican Sign Language (LSM).** With the camera you can run the lab with gestures and fingerspell a question. Hand tracking is MediaPipe and everything stays on the device. It recognizes 6 command gestures and 14 static letters out of the box, and `/senas` lets you record more signs, including the letters that need movement.
+- **Learn LSM.** `/aprender` teaches the letters the camera checks, the six lab signs and short words, in English or Spanish. Each card shows the handshape, the camera says what it sees and how close you are, and progress is saved on the device. The rest of the alphabet is there as reference, marked as not checked yet.
+- **Voice questions.** Tap the mic once and ask; it stops by itself when you finish talking, so it works in a classroom without holding a button.
+- **Screen readers.** The page language follows the interface, formulas are readable as MathML, and controls, steps and the partner's replies are announced.
 
 ## Safety
 
@@ -98,8 +101,9 @@ app/api/simulacion   writes a lab and streams the code
 app/api/reparar      fixes a lab that failed
 app/api/compa        the lab partner: what to say and what to do
 app/api/describir    describes the canvas in words
+app/aprender         learn LSM with the camera
 app/senas            records signs for LSM
-components/          Laboratorio (the whole flow), Paso, Sandbox, Controles, Tabla, Grafica, Escuchar, CamaraLSM
+components/          Laboratorio (the whole flow), Paso, Sandbox, Controles, Tabla, Grafica, Escuchar, CamaraLSM, AprenderLSM
 lib/claude.ts        prompts and calls to the model
 lib/manos/           sign recognition
 public/lab/motor.js  the sandbox runtime

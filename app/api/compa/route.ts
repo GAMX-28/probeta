@@ -18,7 +18,17 @@ export async function POST(req: Request) {
           tema: corto(s.tema, 200),
           resumen: corto(s.resumen, 400),
           conceptos: Array.isArray(s.conceptos) ? s.conceptos.slice(0, 6).map((x: unknown) => corto(x, 120)) : [],
-          experimentos: Array.isArray(s.experimentos) ? s.experimentos.slice(0, 4) : [],
+          experimentos: Array.isArray(s.experimentos)
+            ? s.experimentos.slice(0, 4).map((e: Record<string, unknown>) => ({
+                titulo: corto(e?.titulo, 100),
+                pregunta: corto(e?.pregunta, 300),
+                opciones: Array.isArray(e?.opciones) ? e.opciones.slice(0, 4).map((o: unknown) => corto(o, 100)) : [],
+                cambios: Array.isArray(e?.cambios)
+                  ? e.cambios.slice(0, 6).map((x: { id?: unknown; valor?: unknown }) => ({ id: corto(x?.id, 40), valor: typeof x?.valor === "number" || typeof x?.valor === "boolean" ? x.valor : corto(x?.valor, 60) }))
+                  : [],
+                observar: corto(e?.observar, 300),
+              }))
+            : [],
         }
       : null,
     clase: k ? { titulo: corto(k.titulo, 100), materia: corto(k.materia, 60), pasos: corto(k.pasos, 800), paso: corto(k.paso, 2500) } : null,

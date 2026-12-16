@@ -2,7 +2,7 @@ import { planearClase } from "@/lib/claude";
 import { dentroDelLimite, errorJson, ipDe, limiteJson, mensajeFallo } from "@/lib/limite";
 import type { Idioma } from "@/lib/tipos";
 
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 const TIPOS = ["image/jpeg", "image/png", "image/webp"] as const;
 

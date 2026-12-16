@@ -50,7 +50,9 @@ lab.simulacion({
   },
   dibujar: function (d) {
     var L = largo.valor;
-    d.mundo(-3.4, 3.4, -3.4, 0.4, { ejes: false });
+    // La vista crece si escriben una cuerda más larga que la barra
+    var E = Math.max(3.4, L * 1.13 + 0.1);
+    d.mundo(-E, E, -E, 0.4 * (E / 3.4), { ejes: false });
     d.limpiar();
     var bx = L * Math.sin(theta);
     var by = -L * Math.cos(theta);
@@ -74,8 +76,17 @@ lab.simulacion({
     d.linea(0, 0, bx, by, { color: "tinta", grosor: 2 });
     d.circulo(0, 0, 4, { pixeles: true, relleno: "tinta" });
     d.circulo(bx, by, 0.09 + L * 0.03, { relleno: "naranja", color: "tinta" });
+    // Arco del ángulo y su valor, del lado contrario a la cuerda
     var thetaGrados = Math.round((theta * 180) / Math.PI);
-    d.texto(0.12, -0.35, "θ = " + thetaGrados + "°", { color: "azul", tamano: 14, negritas: true });
+    var r = Math.min(0.4, L * 0.45);
+    var arcoAngulo = [];
+    for (var q = 0; q <= 16; q++) arcoAngulo.push([r * Math.sin((theta * q) / 16), -r * Math.cos((theta * q) / 16)]);
+    d.trazo(arcoAngulo, { color: "azul", grosor: 1.5 });
+    var izquierda = theta >= 0;
+    // Con cuerda corta, el ángulo va junto a la barra para no tapar la bola
+    var yTexto = L < 0.6 ? -0.12 : -r * 0.7;
+    var xTexto = L < 0.6 ? 0.68 : 0.08;
+    d.texto(izquierda ? -xTexto : xTexto, yTexto, "θ = " + thetaGrados + "°", { color: "azul", tamano: 14, negritas: true, alinear: izquierda ? "derecha" : "izquierda" });
   },
   // Arrastrar la bola cambia ángulo y largo
   tocar: {

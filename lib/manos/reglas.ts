@@ -30,6 +30,7 @@ const DEDOS = [
 export type Rasgos = {
   estirado: number[]; // índice a meñique, 0 a 1
   cerrado: number[];
+  doblado: number[]; // no está estirado, aunque el puño esté flojo
   recta: number[];
   pulgarEstirado: number;
   pulgarDir: { x: number; y: number };
@@ -42,6 +43,7 @@ export type Rasgos = {
   separacion: number[];
   cruzados: number;
   arriba: { x: number; y: number }; // hacia dónde apunta la mano
+  dirIndice: { x: number; y: number }; // hacia dónde apunta el índice en la imagen
   nudillosVertical: number;
   anguloL: number;
 };
@@ -56,6 +58,7 @@ export function rasgosDe(puntos: Punto[], aspecto = 4 / 3): Rasgos {
   const lejos = DEDOS.map(([, b, , d]) => sube(dist(p[d], p[0]) - dist(p[b], p[0]), 0.05 * palma, 0.25 * palma));
   const estirado = recta.map((r, i) => Math.min(sube(r, 0.8, 0.93), lejos[i]));
   const cerrado = DEDOS.map(([a, , , d], i) => Math.max(baja(recta[i], 0.5, 0.72), baja(dist(p[d], p[0]) / palma, 0.95, 1.15) * baja(recta[i], 0.7, 0.85)) * baja(dist(p[d], p[a]) / palma, 0.45, 0.7));
+  const doblado = cerrado.map((c, i) => Math.max(c, baja(recta[i], 0.74, 0.88)));
 
   const rectaPulgar = dist(p[2], p[4]) / (dist(p[2], p[3]) + dist(p[3], p[4]) || 1e-6);
   const pulgarLejos = dist(p[4], p[5]) / palma;
@@ -81,11 +84,13 @@ export function rasgosDe(puntos: Punto[], aspecto = 4 / 3): Rasgos {
 
   const nud2 = { x: nud.x / largoNud, y: nud.y / largoNud };
   const vInd = unitario(resta(p[8], p[5]));
+  const largoInd = Math.hypot(p[8].x - p[5].x, p[8].y - p[5].y) || 1e-6;
   const anguloL = (Math.acos(Math.max(-1, Math.min(1, punto(dirP, vInd)))) * 180) / Math.PI;
 
   return {
     estirado,
     cerrado,
+    doblado,
     recta,
     pulgarEstirado,
     pulgarDir: { x: dirP.x, y: dirP.y },
@@ -98,6 +103,7 @@ export function rasgosDe(puntos: Punto[], aspecto = 4 / 3): Rasgos {
     separacion,
     cruzados,
     arriba: { x: arriba.x, y: arriba.y },
+    dirIndice: { x: (p[8].x - p[5].x) / largoInd, y: (p[8].y - p[5].y) / largoInd },
     nudillosVertical: Math.abs(nud2.y) / (Math.abs(nud2.x) + Math.abs(nud2.y) || 1),
     anguloL,
   };
@@ -109,34 +115,36 @@ const prom = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
 // Partes comunes
 const dedosCerrados = (r: Rasgos, cuales: number[]) => Math.min(...cuales.map((i) => r.cerrado[i]));
 const dedosEstirados = (r: Rasgos, cuales: number[]) => Math.min(...cuales.map((i) => r.estirado[i]));
+const dedosDoblados = (r: Rasgos, cuales: number[]) => Math.min(...cuales.map((i) => r.doblado[i]));
 const manoDerecha = (r: Rasgos) => sube(-r.arriba.y, 0.35, 0.65); // dedos hacia arriba
 const pulgarGuardado = (r: Rasgos) => baja(r.pulgarEstirado, 0.4, 0.8);
 
 // Gestos para manejar el lab
 const GESTOS: Record<string, (r: Rasgos) => number> = {
   PALMA: (r) => y(dedosEstirados(r, [0, 1, 2, 3]), r.pulgarEstirado, baja(r.pulgarCruce, -0.05, 0.1)),
-  PULGAR_ARRIBA: (r) => y(dedosCerrados(r, [0, 1, 2, 3]), r.pulgarEstirado, sube(-r.pulgarDir.y, 0.6, 0.85), sube(r.nudillosVertical, 0.55, 0.75)),
-  PULGAR_ABAJO: (r) => y(dedosCerrados(r, [0, 1, 2, 3]), r.pulgarEstirado, sube(r.pulgarDir.y, 0.6, 0.85), sube(r.nudillosVertical, 0.55, 0.75)),
-  INDICE: (r) => y(r.estirado[0], dedosCerrados(r, [1, 2, 3]), manoDerecha(r), pulgarGuardado(r)),
-  V: (r) => y(dedosEstirados(r, [0, 1]), dedosCerrados(r, [2, 3]), sube(r.separacion[0], 0.36, 0.48), baja(r.cruzados, 0.3, 0.6), pulgarGuardado(r)),
-  Y: (r) => y(r.estirado[3], dedosCerrados(r, [0, 1, 2]), r.pulgarEstirado),
+  PULGAR_ARRIBA: (r) => y(dedosDoblados(r, [0, 1, 2, 3]), r.pulgarEstirado, sube(-r.pulgarDir.y, 0.35, 0.65), sube(r.nudillosVertical, 0.45, 0.7)),
+  PULGAR_ABAJO: (r) => y(dedosDoblados(r, [0, 1, 2, 3]), r.pulgarEstirado, sube(r.pulgarDir.y, 0.35, 0.65), sube(r.nudillosVertical, 0.45, 0.7)),
+  // El pulgar puede quedar como sea: en los comandos no hay otra seña con solo el índice
+  INDICE: (r) => y(r.estirado[0], dedosDoblados(r, [1, 2, 3]), sube(-r.dirIndice.y, 0.4, 0.7)),
+  V: (r) => y(dedosEstirados(r, [0, 1]), dedosDoblados(r, [2, 3]), sube(r.separacion[0], 0.34, 0.46), baja(r.cruzados, 0.3, 0.6)),
+  Y: (r) => y(r.estirado[3], dedosDoblados(r, [0, 1, 2]), r.pulgarEstirado),
 };
 
 // Letras fijas de LSM
 const LETRAS: Record<string, (r: Rasgos) => number> = {
-  A: (r) => y(dedosCerrados(r, [0, 1, 2, 3]), manoDerecha(r), baja(r.nudillosVertical, 0.45, 0.6), sube(r.pulgarCruce, -0.45, -0.25) * baja(r.pulgarCruce, 0.05, 0.15), sube(r.alturaPulgar, 0.6, 0.8)),
+  A: (r) => y(dedosDoblados(r, [0, 1, 2, 3]), manoDerecha(r), baja(r.nudillosVertical, 0.45, 0.6), sube(r.pulgarCruce, -0.45, -0.25) * baja(r.pulgarCruce, 0.05, 0.15), sube(r.alturaPulgar, 0.6, 0.8)),
   B: (r) => y(dedosEstirados(r, [0, 1, 2, 3]), baja(prom(r.separacion), 0.34, 0.46), sube(r.pulgarCruce, 0.12, 0.25), pulgarGuardado(r)),
-  C: (r) => y(sube(prom(r.recta), 0.55, 0.65) * baja(prom(r.recta), 0.88, 0.95), baja(r.estirado[0], 0.5, 0.8), sube(r.pulgarA[0], 0.3, 0.42) * baja(r.pulgarA[0], 1.0, 1.25), sube(r.pulgarLejos, 0.35, 0.5)),
+  C: (r) => y(sube(prom(r.recta), 0.55, 0.65) * baja(prom(r.recta), 0.88, 0.95), baja(r.estirado[0], 0.5, 0.8), baja(r.estirado[3], 0.5, 0.8), sube(r.pulgarA[0], 0.3, 0.42) * baja(r.pulgarA[0], 1.0, 1.25), sube(r.pulgarLejos, 0.35, 0.5)),
   D: (r) => y(r.estirado[0], baja(Math.max(r.estirado[1], r.estirado[2], r.estirado[3]), 0.55, 0.85), baja(Math.min(r.pulgarA[1], r.pulgarA[2]), 0.42, 0.58)),
   E: (r) => y(baja(Math.max(...r.estirado), 0.2, 0.5), sube(prom(r.alturaPuntas), 0.8, 0.9), sube(prom(r.alturaPuntas) - r.alturaPulgar, 0.0, 0.08), sube(r.pulgarCruce, 0.1, 0.25), baja(prom(r.pulgarA), 0.45, 0.6)),
-  I: (r) => y(r.estirado[3], dedosCerrados(r, [0, 1, 2]), pulgarGuardado(r)),
-  L: (r) => y(r.estirado[0], dedosCerrados(r, [1, 2, 3]), r.pulgarEstirado, sube(r.anguloL, 38, 52) * baja(r.anguloL, 120, 140)),
+  I: (r) => y(r.estirado[3], dedosDoblados(r, [0, 1, 2]), pulgarGuardado(r)),
+  L: (r) => y(r.estirado[0], dedosDoblados(r, [1, 2, 3]), r.pulgarEstirado, sube(r.anguloL, 38, 52) * baja(r.anguloL, 120, 140)),
   O: (r) => y(baja(Math.max(...r.estirado), 0.3, 0.6), baja(r.pulgarA[0], 0.22, 0.32), baja(r.pulgarA[1], 0.32, 0.45), sube(prom(r.recta), 0.45, 0.55)),
-  R: (r) => y(dedosEstirados(r, [0, 1]), dedosCerrados(r, [2, 3]), r.cruzados),
-  S: (r) => y(dedosCerrados(r, [0, 1, 2, 3]), manoDerecha(r), baja(prom(r.alturaPuntas), 0.8, 0.9), sube(r.pulgarCruce, 0.12, 0.25), sube(r.alturaPulgar - prom(r.alturaPuntas), 0.0, 0.08)),
-  U: (r) => y(dedosEstirados(r, [0, 1]), dedosCerrados(r, [2, 3]), baja(r.separacion[0], 0.32, 0.42), baja(r.cruzados, 0.3, 0.6), pulgarGuardado(r)),
-  V: (r) => GESTOS.V(r),
-  W: (r) => y(dedosEstirados(r, [0, 1, 2]), r.cerrado[3], sube(Math.min(r.separacion[0], r.separacion[1]), 0.18, 0.28)),
+  R: (r) => y(dedosEstirados(r, [0, 1]), dedosDoblados(r, [2, 3]), r.cruzados),
+  S: (r) => y(dedosDoblados(r, [0, 1, 2, 3]), manoDerecha(r), baja(prom(r.alturaPuntas), 0.8, 0.9), sube(r.pulgarCruce, 0.12, 0.25), sube(r.alturaPulgar - prom(r.alturaPuntas), 0.0, 0.08)),
+  U: (r) => y(dedosEstirados(r, [0, 1]), dedosDoblados(r, [2, 3]), baja(r.separacion[0], 0.32, 0.42), baja(r.cruzados, 0.3, 0.6), baja(r.pulgarEstirado, 0.6, 0.95)),
+  V: (r) => y(GESTOS.V(r), baja(r.pulgarEstirado, 0.6, 0.95)),
+  W: (r) => y(dedosEstirados(r, [0, 1, 2]), r.doblado[3], sube(Math.min(r.separacion[0], r.separacion[1]), 0.18, 0.28)),
   Y: (r) => GESTOS.Y(r),
 };
 
@@ -167,4 +175,25 @@ export function deletreoDe(r: Rasgos): Puntaje {
   const edicion = mejor({ PULGAR_ARRIBA: GESTOS.PULGAR_ARRIBA, PULGAR_ABAJO: GESTOS.PULGAR_ABAJO }, r);
   const letra = letraDe(r);
   return edicion.confianza > letra.confianza ? { ...edicion, segunda: Math.max(edicion.segunda, letra.confianza) } : { ...letra, segunda: Math.max(letra.segunda, edicion.confianza) };
+}
+
+// Puntaje de cada seña, para promediar varios cuadros
+export type Puntajes = Record<string, number>;
+const todos = (tabla: Record<string, (r: Rasgos) => number>, r: Rasgos): Puntajes => Object.fromEntries(Object.entries(tabla).map(([e, f]) => [e, f(r)]));
+export const puntajesGestos = (r: Rasgos) => todos(GESTOS, r);
+export const puntajesLetras = (r: Rasgos) => todos(LETRAS, r);
+export const puntajesDeletreo = (r: Rasgos): Puntajes => ({ ...todos(LETRAS, r), PULGAR_ARRIBA: GESTOS.PULGAR_ARRIBA(r), PULGAR_ABAJO: GESTOS.PULGAR_ABAJO(r) });
+
+export function mejorDe(p: Puntajes): Puntaje {
+  let etiqueta: string | null = null;
+  let a = 0;
+  let b = 0;
+  for (const [e, v] of Object.entries(p)) {
+    if (v > a) {
+      b = a;
+      a = v;
+      etiqueta = e;
+    } else if (v > b) b = v;
+  }
+  return { etiqueta: a > 0 ? etiqueta : null, confianza: a, segunda: b };
 }

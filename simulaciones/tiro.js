@@ -128,7 +128,9 @@ lab.simulacion({
     // Escala para que quepa todo
     var alcance = (v0.valor * v0.valor * Math.sin(2 * a)) / g;
     var altura = Math.pow(v0.valor * Math.sin(a), 2) / (2 * g);
-    if (!lab.arrastrando || !vista) vista = [Math.max(10, alcance * 1.12, prediccion.valor * 1.08), Math.max(5, altura * 1.35)];
+    // La bandera agranda la vista solo hasta cierto punto
+    var bandera = Math.min(prediccion.valor, Math.max(10, alcance) * 2.5);
+    if (!lab.arrastrando || !vista) vista = [Math.max(10, alcance * 1.12, bandera * 1.08), Math.max(5, altura * 1.35)];
     d.mundo(0, vista[0], 0, vista[1]);
     pxPorMetro = d.escala(1);
     d.limpiar("cielo");
@@ -141,11 +143,24 @@ lab.simulacion({
       for (var j = 0; j < viejo.length; j++) d.circulo(viejo[j].x, viejo[j].y, 2.5, { pixeles: true, relleno: "rgba(20,38,47,0.25)", color: "ninguno" });
     }
 
-    // Bandera de la predicción
-    var px0 = prediccion.valor;
+    // Bandera de la predicción; si quedó fuera de la vista, se pone en la orilla con su valor
+    var fuera = prediccion.valor > vista[0] - 22 * paso;
+    var px0 = Math.min(prediccion.valor, vista[0] - 22 * paso);
+    var nombreBandera = "Tu predicción";
+    var rotulo = fuera ? nombreBandera + ": " + Math.round(prediccion.valor) + " m" : nombreBandera;
     d.linea(px0, 0, px0, 34 * paso, { color: "morado", grosor: 2 });
     d.poligono([[px0, 34 * paso], [px0 + 20 * paso, 28 * paso], [px0, 22 * paso]], { relleno: "morado", color: "morado" });
-    d.texto(px0, -14 * paso, "Tu predicción", { color: "morado", tamano: 12, alinear: "centro", negritas: true });
+    // La etiqueta va arriba de la bandera, lejos del cañón, con fondo para que se lea sobre la trayectoria
+    var c = d.ctx;
+    var xRotulo = Math.max(px0, 70 * paso);
+    c.save();
+    c.font = "600 12px system-ui, sans-serif";
+    var anchoEtiqueta = c.measureText(rotulo).width + 12;
+    var izqEtiqueta = Math.min(d.px(xRotulo) - anchoEtiqueta / 2, d.ancho - anchoEtiqueta - 6);
+    c.fillStyle = "rgba(235, 243, 250, 0.9)";
+    c.fillRect(izqEtiqueta, d.py(34 * paso) - 27, anchoEtiqueta, 18);
+    c.restore();
+    d.texto((izqEtiqueta + anchoEtiqueta / 2 - d.px(0)) * paso, 34 * paso + 18 * paso, rotulo, { color: "morado", tamano: 12, alinear: "centro", negritas: true });
 
     if (lab.esperando) {
       // Mira: solo el arranque, salvo que pidan toda
@@ -161,7 +176,6 @@ lab.simulacion({
     }
 
     // Cañón
-    var c = d.ctx;
     c.save();
     c.translate(d.px(0), d.py(0));
     c.rotate(-a);
@@ -171,7 +185,10 @@ lab.simulacion({
 
     d.circulo(x, y, 8, { pixeles: true, relleno: "naranja", color: "tinta" });
     if (lab.esperando) {
-      d.texto(44 * paso * Math.cos(a) + 8 * paso, 44 * paso * Math.sin(a) + 6 * paso, Math.round(v0.valor) + " m/s, " + Math.round(angulo.valor) + "°", { color: "tinta", tamano: 13, negritas: true });
+      // Junto al piso si apunta alto; arriba de la mira si apunta bajo
+      var etiqueta = Math.round(v0.valor) + " m/s, " + Math.round(angulo.valor) + "°";
+      var alto = angulo.valor > 30 ? 16 : Math.tan(a) * 160 + 20;
+      d.texto(52 * paso, alto * paso, etiqueta, { color: "tinta", tamano: 13, negritas: true });
     }
     if (volando && !lab.esperando) {
       var s = vista[0] / 12 / 20; // vectores a escala visible

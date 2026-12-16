@@ -2,7 +2,7 @@ import { generarSimulacion } from "@/lib/claude";
 import { dentroDelLimite, errorJson, ipDe, limiteJson, mensajeFallo } from "@/lib/limite";
 import type { Idioma } from "@/lib/tipos";
 
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 // Manda el código conforme se escribe y al final la simulación
 export async function POST(req: Request) {

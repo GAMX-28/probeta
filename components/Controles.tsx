@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { textos } from "@/lib/textos";
 import type { DefBoton, DefParametro, Idioma, Valor } from "@/lib/tipos";
 import Interruptor from "./Interruptor";
@@ -17,21 +17,40 @@ type Props = {
   alBoton: (id: string) => void;
 };
 
-const decimales = (p: DefParametro) => (p.paso && p.paso < 1 ? Math.min(3, Math.max(1, -Math.floor(Math.log10(p.paso)))) : 0);
+// Decimales según el paso del control (0.25 → 2, 0.1 → 1)
+const decimales = (p: DefParametro) => {
+  if (!p.paso || Number.isInteger(p.paso)) return 0;
+  const s = String(p.paso);
+  return Math.min(4, s.includes("e-") ? Number(s.split("e-")[1]) : (s.split(".")[1] ?? "").length);
+};
 const formato = (p: DefParametro, v: number) => {
   const d = decimales(p);
-  return Number.isInteger(v) || d === 0 ? String(Math.round(v * 1000) / 1000) : v.toFixed(d);
+  if (Number.isInteger(v)) return String(v);
+  // Sin ceros de sobra y sin perder lo que el alumno escribió
+  const fijo = Number(v.toFixed(Math.max(d, 1)));
+  return String(Math.abs(fijo - v) < 1e-9 ? fijo : Math.round(v * 1e4) / 1e4);
 };
 
 // El número del control: se puede escribir cualquier valor dentro de su tope
 function Campo({ p, valor, alCambiar, etiqueta }: { p: DefParametro; valor: number; alCambiar: (v: number) => void; etiqueta: string }) {
   const [texto, setTexto] = useState<string | null>(null);
+  const cancelado = useRef(false);
   const confirmar = () => {
     if (texto === null) return;
-    const n = Number(texto.replace(",", ".").trim());
+    if (cancelado.current) {
+      cancelado.current = false;
+      setTexto(null);
+      return;
+    }
+    // "1,000" es mil; "2,5" es dos y medio
+    const limpio = texto.trim();
+    const n = Number(/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(limpio) ? limpio.replace(/,/g, "") : limpio.replace(",", "."));
     setTexto(null);
-    if (texto.trim() === "" || !Number.isFinite(n)) return;
-    alCambiar(Math.min(p.tope[1], Math.max(p.tope[0], n)));
+    // Solo enfocar y salir no cambia nada
+    if (texto.trim() === "" || !Number.isFinite(n) || texto === formato(p, valor)) return;
+    const final = Math.min(p.tope[1], Math.max(p.tope[0], n));
+    if (Math.abs(final - valor) < 1e-12) return;
+    alCambiar(final);
   };
   return (
     <input
@@ -50,7 +69,7 @@ function Campo({ p, valor, alCambiar, etiqueta }: { p: DefParametro; valor: numb
       onKeyDown={(e) => {
         if (e.key === "Enter") e.currentTarget.blur();
         if (e.key === "Escape") {
-          setTexto(null);
+          cancelado.current = true;
           e.currentTarget.blur();
         }
       }}
@@ -60,6 +79,13 @@ function Campo({ p, valor, alCambiar, etiqueta }: { p: DefParametro; valor: numb
 
 export default function Controles({ parametros, botones, valores, moviendo, idioma, ideal, alIdeal, alCambiar, alBoton }: Props) {
   const tx = textos(idioma);
+  // Si escriben un valor fuera de la barra, la barra crece y se queda así mientras arrastran
+  const rangos = useRef<Record<string, [number, number]>>({});
+  const deQuien = useRef(parametros);
+  if (deQuien.current !== parametros) {
+    deQuien.current = parametros;
+    rangos.current = {};
+  }
   const hayIdeal = parametros.some((p) => p.ideal !== undefined);
   return (
     <div className="controles">
@@ -110,8 +136,12 @@ export default function Controles({ parametros, botones, valores, moviendo, idio
           );
         }
         const n = Number(v);
-        const min = Math.min(p.min, n);
-        const max = Math.max(p.max, n);
+        const previo = rangos.current[p.id] ?? [p.min, p.max];
+        const min = Math.min(previo[0], n);
+        const max = Math.max(previo[1], n);
+        rangos.current[p.id] = [min, max];
+        // Fuera del rango normal, la barra no se pega a pasos raros
+        const fuera = min !== p.min || max !== p.max;
         const porcentaje = ((n - min) / (max - min || 1)) * 100;
         return (
           <div key={p.id} className={clase}>
@@ -134,7 +164,7 @@ export default function Controles({ parametros, botones, valores, moviendo, idio
               aria-label={p.nombre}
               min={min}
               max={max}
-              step={p.paso || "any"}
+              step={fuera ? "any" : p.paso || "any"}
               value={n}
               disabled={fijo}
               style={{ "--lleno": `${porcentaje}%` } as React.CSSProperties}

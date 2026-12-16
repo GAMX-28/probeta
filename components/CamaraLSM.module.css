@@ -1,7 +1,7 @@
 .caja {
   display: grid;
-  gap: 10px;
-  padding: 12px;
+  gap: 8px;
+  padding: 10px;
   border: 1.5px solid #14262f;
   border-radius: 8px;
   background: #fff;
@@ -11,34 +11,59 @@
 
 .encabezado {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
-  flex-wrap: wrap;
 }
 
 .encabezado h2 {
   margin: 0;
-  font: 700 16px/1.2 var(--titulo, system-ui, sans-serif);
+  font: 700 15px/1.2 var(--titulo, system-ui, sans-serif);
 }
 
-.encabezado span {
-  font-size: 12px;
-  color: #6b7c86;
+.verSenas {
+  height: 28px;
+  padding: 0 10px;
+  border: 1.5px solid #14262f;
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
+.verSenas[aria-expanded="true"] {
+  background: #14262f;
+  color: #f4f7f5;
+}
+
+/* Video compacto: la caja nunca necesita scroll */
 .video {
   position: relative;
+  border-radius: 6px;
+  overflow: hidden;
 }
 
 .camara {
   position: relative;
   aspect-ratio: 4 / 3;
-  border-radius: 6px;
-  overflow: hidden;
+  width: 100%;
   background: #0f2430;
   /* En espejo */
   transform: scaleX(-1);
+}
+
+.caja .camara {
+  aspect-ratio: 16 / 10;
+  max-height: 190px;
+}
+
+/* En pantallas bajas (proyector 1280x720) el video se achica para que quepa el chat */
+@media (max-height: 820px) {
+  .caja .camara {
+    max-height: 130px;
+  }
 }
 
 .camara video,
@@ -55,19 +80,53 @@
   inset: 0;
   display: grid;
   place-items: center;
-  padding: 16px;
+  padding: 14px;
   text-align: center;
   color: #fff;
-  font-size: 14px;
+  font-size: 13.5px;
   transform: scaleX(-1);
+}
+
+/* Lo que ve, en una etiqueta sobre el video */
+.lectura {
+  position: absolute;
+  left: 8px;
+  bottom: 10px;
+  max-width: calc(100% - 16px);
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(15, 36, 48, 0.82);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lectura b {
+  color: #fde047;
+}
+
+.lectura span {
+  opacity: 0.85;
+}
+
+.progreso {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 4px;
+  background: #fde047;
+  transition: width 0.08s linear;
 }
 
 .aviso {
   position: absolute;
   left: 50%;
-  bottom: 10px;
-  transform: translateX(-50%);
-  padding: 6px 14px;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 5px 14px;
   border-radius: 8px;
   background: #fde047;
   color: #14262f;
@@ -80,39 +139,123 @@
 @keyframes aparece {
   from {
     opacity: 0;
-    transform: translate(-50%, 6px);
+    transform: translate(-50%, -40%);
   }
 }
 
-.lectura {
+/* La lista de señas tapa el video en lugar de alargar la caja */
+.lista {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  padding: 8px;
+  background: #fff;
+  z-index: 2;
+  animation: aparece-lista 0.15s ease-out;
+}
+
+@keyframes aparece-lista {
+  from {
+    opacity: 0;
+  }
+}
+
+.gestos,
+.letras {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: grid;
   gap: 6px;
-  min-height: 40px;
-  font-size: 14px;
 }
 
-.lecturaTexto small {
+.gestos {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.letras {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.gestos li,
+.letras li {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 3px;
+  text-align: center;
+}
+
+.gestos span {
+  font-size: 11.5px;
+  line-height: 1.2;
+  color: #3d5260;
+}
+
+.letras b {
+  font-size: 12px;
+}
+
+.mini {
+  width: 100%;
+  max-width: 40px;
+  aspect-ratio: 1;
+  height: auto;
+  border: 1.5px solid #dbe7e3;
+  border-radius: 6px;
+  background: #f4f7f5;
+}
+
+.letras .mini {
+  max-width: 34px;
+}
+
+.mini path {
+  fill: none;
+  stroke: #14262f;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.pista {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.35;
   color: #6b7c86;
-  font-variant-numeric: tabular-nums;
 }
 
-.tenue {
+/* Qué hace el índice arriba: dos opciones del mismo ancho */
+.indice {
+  display: grid;
+  grid-template-columns: auto 1fr 1fr;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
   color: #6b7c86;
 }
 
-.barra {
-  display: block;
-  height: 6px;
-  border-radius: 3px;
-  background: #dbe7e3;
-  overflow: hidden;
+.indice button {
+  height: 28px;
+  border: 1.5px solid var(--linea);
+  border-radius: 999px;
+  background: var(--hoja);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--tinta);
+  white-space: nowrap;
 }
 
-.barra span {
-  display: block;
-  height: 100%;
-  background: #14262f;
-  transition: width 0.08s linear;
+.indice button[aria-checked="true"] {
+  background: var(--tinta);
+  border-color: var(--tinta);
+  color: var(--papel);
+}
+
+.indice button:focus-visible {
+  outline: 3px solid var(--azul);
+  outline-offset: 1px;
 }
 
 .soloLector {
@@ -127,8 +270,8 @@
 
 .deletreo {
   display: grid;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 6px;
+  padding: 8px 10px;
   border: 2px solid #14262f;
   border-radius: 8px;
   background: #fffbe0;
@@ -136,22 +279,22 @@
 
 .etiquetaDeletreo {
   font-weight: 700;
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .texto {
-  font: 700 26px/1.2 var(--titulo, system-ui, sans-serif);
+  font: 700 22px/1.2 var(--titulo, system-ui, sans-serif);
   letter-spacing: 0.08em;
   word-break: break-all;
-  min-height: 32px;
+  min-height: 27px;
 }
 
 .cursor {
   display: inline-block;
   width: 3px;
-  height: 26px;
+  height: 22px;
   margin-left: 3px;
-  vertical-align: -4px;
+  vertical-align: -3px;
   background: #14262f;
   animation: parpadeo 1s steps(1) infinite;
 }
@@ -164,30 +307,33 @@
 
 .ayuda {
   margin: 0;
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 1.35;
   color: #3d5260;
 }
 
+/* Los tres botones del mismo ancho */
 .botones {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
-  flex-wrap: wrap;
 }
 
 .botones button {
+  height: 32px;
+  padding: 0 6px;
   border: 1.5px solid #14262f;
   border-radius: 8px;
   background: #fff;
-  padding: 5px 12px;
   font: inherit;
-  font-size: 14px;
+  font-size: 13.5px;
+  font-weight: 700;
   cursor: pointer;
 }
 
 .botones .principal {
   background: #14262f;
   color: #f4f7f5;
-  font-weight: 700;
 }
 
 .botones button:disabled {
@@ -195,90 +341,30 @@
   cursor: default;
 }
 
-.lista summary {
-  cursor: pointer;
-  font-weight: 700;
-  font-size: 14px;
-}
-
-.gestos {
-  list-style: none;
-  margin: 8px 0 0;
-  padding: 0;
-  display: grid;
-  gap: 6px;
-}
-
-.gestos li {
-  display: grid;
-  grid-template-columns: 34px 1fr;
-  gap: 8px;
-  align-items: center;
-}
-
-.gestos span {
-  display: grid;
-  font-size: 13px;
-  color: #3d5260;
-  line-height: 1.3;
-}
-
-.gestos b {
-  color: #14262f;
-  font-size: 14px;
-}
-
-.subtitulo {
-  margin: 8px 0 4px;
-  font-size: 13px;
-  color: #3d5260;
-}
-
-.letras {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
-  gap: 6px;
-}
-
-.letras li {
-  display: grid;
-  justify-items: center;
-  font-size: 13px;
-}
-
-.mini {
-  width: 34px;
-  height: 34px;
-  border: 1.5px solid #dbe7e3;
-  border-radius: 6px;
-  background: #f4f7f5;
-}
-
-.mini path {
-  fill: none;
-  stroke: #14262f;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-}
-
-.nota {
-  margin: 8px 0 0;
-  font-size: 12px;
-  color: #6b7c86;
-}
-
-.caja button:focus-visible,
-.lista summary:focus-visible {
+.caja button:focus-visible {
   outline: 3px solid #2463eb;
   outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .aviso,
-  .cursor {
+  .cursor,
+  .lista {
     animation: none;
   }
+}
+
+/* Pulido: fichas en píldora del mismo alto que las del panel */
+.verSenas,
+.indice button {
+  height: 30px;
+  border-radius: 999px;
+  padding: 0 12px;
+  font-weight: 600;
+}
+
+/* Botones del deletreo con el mismo radio que los demás botones */
+.botones button {
+  height: 34px;
+  border-radius: 10px;
 }

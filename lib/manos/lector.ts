@@ -1,7 +1,7 @@
 import { accionDeSena, esLetra, tieneAlgo, type AccionLSM, type Dataset } from "./dataset";
 import { cuadroDe, escalaDe, normalizar, type Punto } from "./normalizar";
 import { Reconocedor } from "./plantillas";
-import { deletreoDe, gestoDe, rasgosDe } from "./reglas";
+import { gestoDe, mejorDe, puntajesDeletreo, puntajesGestos, rasgosDe, type Puntajes } from "./reglas";
 
 // Junta reglas y señas grabadas; una seña cuenta si se sostiene un momento
 
@@ -36,6 +36,12 @@ const ENFRIAR_COMANDO_MS = 800;
 const ESPACIO_SIN_MANO_MS = 1200;
 const CONFIANZA_MINIMA = 0.55;
 const MARGEN_MINIMO = 0.12;
+// Ya sostenida, la seña aguanta un poco menos de puntaje para que no parpadee
+const CONFIANZA_SOSTENIDA = 0.42;
+const MARGEN_SOSTENIDO = 0.05;
+const SUAVIZADO = 0.45; // peso del cuadro nuevo en el promedio
+const GRACIA_MS = 180; // un cuadro malo no reinicia el avance
+const CAMBIO_MS = 130; // otra forma sostenida para soltar el gesto anterior
 
 export class LectorLSM {
   modo: ModoLSM = "comandos";
@@ -48,6 +54,9 @@ export class LectorLSM {
   private ultimoGesto: string | null = null; // forma de comandos del último cuadro
   // Al cambiar de modo, espera a que la mano cambie de forma
   private esperarCambio: string | null = null;
+  private cambioDesde: number | null = null;
+  private suave: Puntajes = {};
+  private perdidoDesde = -1;
 
   constructor(dataset: Dataset | null) {
     this.plantillas = tieneAlgo(dataset) ? new Reconocedor(dataset) : null;
@@ -60,6 +69,7 @@ export class LectorLSM {
   cambiarModo(m: ModoLSM) {
     if (m !== this.modo) this.esperarCambio = this.ultimoGesto;
     this.modo = m;
+    this.suave = {};
     this.candidato = { etiqueta: "", desde: 0 };
     this.ultimo = { clave: "", t: performance.now() };
     this.letrasSinEspacio = 0;
@@ -74,6 +84,7 @@ export class LectorLSM {
       this.ultimoGesto = null;
       this.plantillas?.alimentar(null, t);
       this.candidato = { etiqueta: "", desde: 0 };
+      this.suave = {};
       this.sinMano ??= t;
       if (t - this.sinMano > 250) this.ultimo.clave = ""; // bajar la mano permite repetir letra
       // Deletreando, bajar la mano es un espacio
@@ -88,12 +99,16 @@ export class LectorLSM {
     const rasgos = rasgosDe(puntos, aspecto);
     const gesto = gestoDe(rasgos);
     this.ultimoGesto = gesto.confianza >= 0.4 ? gesto.etiqueta : null;
+    // Tras el índice arriba, se espera otra forma sostenida un momento antes de leer letras
     if (this.esperarCambio) {
-      if (this.ultimoGesto === this.esperarCambio) {
+      if (this.ultimoGesto === this.esperarCambio) this.cambioDesde = null;
+      else this.cambioDesde ??= t;
+      if (this.cambioDesde === null || t - this.cambioDesde < CAMBIO_MS) {
         this.plantillas?.alimentar(null, t);
         return { lectura: { ...nada, mano: true }, evento: null };
       }
       this.esperarCambio = null;
+      this.cambioDesde = null;
     }
 
     // Señas grabadas
@@ -109,9 +124,19 @@ export class LectorLSM {
       }
     }
 
-    // Reglas
-    const p = this.modo === "comandos" ? gesto : deletreoDe(rasgos);
-    const etiqueta = p.etiqueta && p.confianza >= CONFIANZA_MINIMA && p.confianza - p.segunda >= MARGEN_MINIMO ? p.etiqueta : null;
+    // Reglas, promediadas entre cuadros
+    const crudos = this.modo === "comandos" ? puntajesGestos(rasgos) : puntajesDeletreo(rasgos);
+    for (const [k, v] of Object.entries(crudos)) this.suave[k] = (this.suave[k] ?? v) * (1 - SUAVIZADO) + v * SUAVIZADO;
+    const p = mejorDe(this.suave);
+    const sostenida = !!this.candidato.etiqueta && p.etiqueta === this.candidato.etiqueta;
+    let etiqueta =
+      p.etiqueta && p.confianza >= (sostenida ? CONFIANZA_SOSTENIDA : CONFIANZA_MINIMA) && p.confianza - p.segunda >= (sostenida ? MARGEN_SOSTENIDO : MARGEN_MINIMO)
+        ? p.etiqueta
+        : null;
+    if (!etiqueta && this.candidato.etiqueta) {
+      if (this.perdidoDesde < 0) this.perdidoDesde = t;
+      if (t - this.perdidoDesde < GRACIA_MS) etiqueta = this.candidato.etiqueta;
+    } else this.perdidoDesde = -1;
 
     if (etiqueta !== this.candidato.etiqueta) this.candidato = { etiqueta: etiqueta ?? "", desde: t };
     const claveActual = etiqueta ? claveDeRegla(etiqueta, this.modo) : "";

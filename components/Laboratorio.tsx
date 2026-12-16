@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Controles from "./Controles";
 import Interruptor from "./Interruptor";
@@ -14,7 +15,8 @@ import { textos } from "@/lib/textos";
 import { Hoja, Ordenar, Pregunta } from "./Paso";
 import { evaluar, type Clase, type PasoClase, type Comprobacion, type Definiciones, type DefParametro, type ErrorSim, type EstadoSim, type Experimento, type Idioma, type Medicion, type Simulacion, type Valor } from "@/lib/tipos";
 import { escuchar, frasesDe, hablar, puedeEscuchar, vocesPara, vozPara, type Habla, type Oido } from "@/lib/voz";
-import { hablarNatural, naturalLista, prepararNatural, VOCES_NATURALES, vozNaturalPorDefecto } from "@/lib/vozNatural";
+import { elegirOpcion } from "@/lib/respuesta";
+import { hablarNatural, naturalFallo, naturalLista, precalentar, prepararNatural, VOCES_NATURALES, vozNaturalPorDefecto } from "@/lib/vozNatural";
 
 type Fase = "inicio" | "planeando" | "armando" | "lab" | "clase";
 type PasoArmado = "escribir" | "probar" | "comprobar" | "corregir" | "listo";
@@ -64,6 +66,19 @@ const numero = (v: number) => {
   return a !== 0 && (a < 0.001 || a >= 1e6) ? v.toExponential(3) : String(Number(v.toPrecision(5)));
 };
 
+// Los errores del motor vienen en español; en inglés se traducen para mostrarlos
+const ERRORES_EN: [RegExp, string][] = [
+  [/^No existe el parámetro "(.*)"$/, 'There is no control "$1"'],
+  [/^No existe el control "(.*)"$/, 'There is no control "$1"'],
+  [/^No existe el medidor "(.*)"$/, 'There is no meter "$1"'],
+  [/^El control "(.*)" no tiene la opción "(.*)" \(tiene: (.*)\)$/, 'Control "$1" has no option "$2" (it has: $3)'],
+  [/^No hay simulación que probar$/, "There is no simulation to test"],
+  [/^Error en paso: /, "Error while stepping: "],
+  [/^La prueba tardó demasiado: en 4 s de reloj solo simuló (.*) de (.*) s$/, "The test took too long: in 4 s it only simulated $1 of $2 s"],
+  [/^El medidor "(.*)" no marcó nada$/, 'Meter "$1" never showed a value'],
+];
+const errorDelMotor = (m: string, idioma: Idioma) => (idioma === "en" ? ERRORES_EN.reduce((s, [r, x]) => s.replace(r, x), m) : m);
+
 // Pruebas de ciencia con su resultado
 function ListaPruebas({ lista, idioma }: { lista: Comprobacion[]; idioma: Idioma }) {
   const tx = textos(idioma);
@@ -74,7 +89,7 @@ function ListaPruebas({ lista, idioma }: { lista: Comprobacion[]; idioma: Idioma
           <b>{c.prueba.descripcion}</b>
           <span className="pruebas-numeros">
             {c.resultado.error
-              ? c.resultado.error
+              ? errorDelMotor(c.resultado.error, idioma)
               : `${tx.obtuvo} ${c.resultado.obtenido === null ? "–" : numero(c.resultado.obtenido)}, ${tx.esperaba} ${numero(c.prueba.esperado)} ± ${numero(c.prueba.margen)}`}
           </span>
           {c.prueba.calculo && <span className="pruebas-calculo">{c.prueba.calculo}</span>}
@@ -82,6 +97,16 @@ function ListaPruebas({ lista, idioma }: { lista: Comprobacion[]; idioma: Idioma
       ))}
     </ul>
   );
+}
+
+// Medidores en filas parejas: 4 van en 2 y 2, nunca 3 y 1
+const columnasDe = (n: number) => (n <= 3 ? n : n === 4 ? 2 : 3);
+
+// La voz guardada solo vale si es del idioma actual
+function vozValida(idioma: Idioma, v: string | undefined, sistema: SpeechSynthesisVoice[]) {
+  if (!v) return null;
+  if (v.startsWith("natural:")) return VOCES_NATURALES[idioma].some((x) => `natural:${x.id}` === v) ? v : null;
+  return sistema.some((x) => x.name === v) ? v : null;
 }
 
 export default function Laboratorio() {
@@ -125,6 +150,8 @@ export default function Laboratorio() {
   const [planVivo, setPlanVivo] = useState<Clase | null>(null);
   const [foto, setFoto] = useState<string | null>(null);
   const [vistos, setVistos] = useState<Set<number>>(() => new Set()); // pasos ya visitados
+  const vistosRef = useRef(vistos);
+  vistosRef.current = vistos;
   const [planCompleto, setPlanCompleto] = useState(true); // falso mientras siguen llegando pasos
   const claseRef = useRef<Clase | null>(null);
   claseRef.current = clase;
@@ -135,10 +162,11 @@ export default function Laboratorio() {
   const [senas, setSenas] = useState(false);
   // Voz
   const [mudo, setMudo] = useState(false);
-  const [nombreVoz, setNombreVoz] = useState<string | null>(null);
+  // Voz elegida por idioma: "natural:<id>" o el nombre de una voz del sistema
+  const [vocesElegidas, setVocesElegidas] = useState<Partial<Record<Idioma, string>>>({});
   const [listaVoces, setListaVoces] = useState<SpeechSynthesisVoice[]>([]);
   const [progresoNatural, setProgresoNatural] = useState<number | null>(null); // descarga de la voz natural
-  // "natural:<id>" o el nombre de una voz del sistema
+  const nombreVoz = vozValida(idioma, vocesElegidas[idioma], listaVoces);
   const eleccionVoz = nombreVoz ?? `natural:${vozNaturalPorDefecto(idioma)}`;
   const naturalId = eleccionVoz.startsWith("natural:") ? eleccionVoz.slice(8) : null;
   const naturalRef = useRef<string | null>(null);
@@ -153,6 +181,29 @@ export default function Laboratorio() {
   // Compañero
   const [mensajes, setMensajes] = useState<Mensaje[]>([]);
   const [prediccion, setPrediccion] = useState<{ pregunta: string; opciones: string[] } | null>(null);
+  const prediccionRef = useRef(prediccion);
+  prediccionRef.current = prediccion;
+  // Manos libres: escucha las respuestas y avanza sola, para un salón con proyector
+  const [manosLibres, setManosLibres] = useState(false);
+  const manosLibresRef = useRef(false);
+  manosLibresRef.current = manosLibres;
+  // Lo que está narrando, para retomarlo después de una pregunta
+  const narracion = useRef<{ paso: number; texto: string; letra: number; terminada: boolean; porPregunta: boolean; alAvanzar?: (f: number) => void } | null>(null);
+  const programado = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const destinoVoz = useRef<((dicho: string) => void) | null>(null);
+  const resueltos = useRef(new Set<number>()); // preguntas de la clase ya contestadas bien
+  const intentosVoz = useRef(0);
+  const [respuestaVoz, setRespuestaVoz] = useState<{ i: number; n: number } | null>(null);
+  const alTerminarCompa = useRef<(retomar: typeof narracion.current, automatico: boolean, fallo?: boolean) => void>(() => {});
+  const alOir = useRef<(dicho: string) => void>(() => {});
+  const silencioVoz = useRef<(() => void) | null>(null); // qué hacer si abrió el micrófono y nadie habló
+  const observacionPendiente = useRef(0); // ms de una corrida que Probeta iba a explicar
+  const enCurso = useRef<string | null>(null); // lo que Probeta está haciendo ahorita
+  const reanudar = useRef<string | null>(null); // un experimento que cortó una pregunta
+  const respuestasClase = useRef(new Map<number, number>()); // opción elegida en cada pregunta de la clase
+  const [experimentoActivo, setExperimentoActivo] = useState<string | null>(null);
+  const refCompa = useRef<HTMLElement>(null);
+  const refInstrumento = useRef<HTMLDivElement>(null);
   const [animo, setAnimo] = useState<AnimoMascota>("quieta");
   const [escrito, setEscrito] = useState("");
   const [parcial, setParcial] = useState("");
@@ -192,15 +243,28 @@ export default function Laboratorio() {
     try {
       const g = JSON.parse(localStorage.getItem("probeta-voz") || "{}");
       if (typeof g.mudo === "boolean") setMudo(g.mudo);
-      if (typeof g.nombre === "string") setNombreVoz(g.nombre);
+      const voces: Partial<Record<Idioma, string>> = {};
+      for (const i of ["es", "en"] as const) if (typeof g.voces?.[i] === "string") voces[i] = g.voces[i];
+      // Formato viejo: una sola voz para los dos idiomas
+      if (typeof g.nombre === "string" && g.nombre.startsWith("natural:")) {
+        const i = g.nombre.startsWith("natural:es") ? "es" : g.nombre.startsWith("natural:en") ? "en" : null;
+        if (i && !voces[i]) voces[i] = g.nombre;
+      }
+      setVocesElegidas(voces);
     } catch {}
   }, []);
 
   useEffect(() => {
     try {
-      localStorage.setItem("probeta-voz", JSON.stringify({ mudo, nombre: nombreVoz }));
+      localStorage.setItem("probeta-voz", JSON.stringify({ mudo, voces: vocesElegidas }));
     } catch {}
-  }, [mudo, nombreVoz]);
+  }, [mudo, vocesElegidas]);
+
+  useEffect(() => {
+    try {
+      setManosLibres(localStorage.getItem("probeta-manos-libres") === "1");
+    } catch {}
+  }, []);
 
   // Voces del idioma
   useEffect(() => {
@@ -229,7 +293,7 @@ export default function Laboratorio() {
       }).catch(() => {
         if (naturalRef.current === naturalId) setProgresoNatural(null);
       });
-    }, 1200);
+    }, 500);
     return () => clearTimeout(t);
   }, [naturalId, mudo]);
 
@@ -336,6 +400,17 @@ export default function Laboratorio() {
       problemas.push("No hay ningún control: falta lab.parametro(...).");
       resumenes.push(t.sinControles);
     }
+    // Los experimentos solo mueven controles que existen, con valores válidos
+    if (d && d.parametros.length) {
+      const valido = (c: { id: string; valor: Valor }) => {
+        const q = d.parametros.find((x) => x.id === c.id);
+        if (!q) return false;
+        if (q.opciones) return q.opciones.includes(String(c.valor));
+        if (q.interruptor) return typeof c.valor === "boolean" || c.valor === "true" || c.valor === "false";
+        return typeof c.valor === "number" && c.valor >= q.tope[0] && c.valor <= q.tope[1];
+      };
+      s.experimentos = s.experimentos.map((e) => ({ ...e, cambios: e.cambios.filter(valido) })).filter((e) => e.cambios.length);
+    }
     const imagen = await control.current?.capturar();
     if (!(await hayDibujo(imagen ?? null))) {
       problemas.push("El lienzo se ve en blanco: dibujar() no está pintando nada visible (revisa d.mundo y las coordenadas).");
@@ -350,7 +425,7 @@ export default function Laboratorio() {
     if (!ctl || !s.pruebas?.length) return [];
     const r = await ctl.probar(s.pruebas);
     return s.pruebas.map((p, i) =>
-      evaluar(p, r?.[i] ?? { obtenido: null, error: "El sandbox no contestó a tiempo", termino: false, segundos: 0 }),
+      evaluar(p, r?.[i] ?? { obtenido: null, error: textos(idiomaRef.current).sandboxLento, termino: false, segundos: 0 }),
     );
   };
 
@@ -419,10 +494,9 @@ export default function Laboratorio() {
       alAvanzar?.(letra / Math.max(1, texto.length));
     };
     const natural = naturalRef.current;
-    const h =
-      !mudoRef.current && natural && naturalLista(natural)
-        ? hablarNatural(texto, natural, avanzar)
-        : hablar(texto, { voz: voz.current, idioma: idiomaRef.current, mudo: mudoRef.current, alAvanzar: avanzar });
+    const delSistema = () => hablar(texto, { voz: voz.current, idioma: idiomaRef.current, mudo: mudoRef.current, alAvanzar: avanzar });
+    // Con voz natural elegida se espera a que cargue, para no cambiar de voz a media clase
+    const h = !mudoRef.current && natural && !naturalFallo(natural) ? hablarNatural(texto, natural, avanzar, delSistema) : delSistema();
     h.terminado.then((acabo) => {
       if (acabo && frases.some((f) => f.texto === fraseActual.current)) poner("");
     });
@@ -475,7 +549,8 @@ export default function Laboratorio() {
     setMoviendo((s) => new Set(s).add(id));
     const inicial = valoresRef.current[id];
     if (typeof destino === "number" && typeof inicial === "number" && !p.opciones && !p.interruptor) {
-      const fin = Math.max(p.min, Math.min(p.max, destino));
+      const [bajo, alto] = p.tope ?? [p.min, p.max];
+      const fin = Math.max(bajo, Math.min(alto, destino));
       const t0 = performance.now();
       for (;;) {
         const f = Math.min(1, (performance.now() - t0) / 750);
@@ -521,6 +596,14 @@ export default function Laboratorio() {
   const compa = useCallback(async (evento: string, automatico = false) => {
     const s = faseRef.current === "lab" ? simRef.current : null;
     if (!s && !claseRef.current) return;
+    // Si interrumpe una explicación, se guarda dónde iba para seguir después
+    const n = narracion.current;
+    const retomar = !automatico && faseRef.current === "clase" && n && !n.terminada && n.paso === pasoRef.current && n.letra < n.texto.length - 2 ? { ...n } : null;
+    if (n && !n.terminada) n.porPregunta = true;
+    if (programado.current) clearTimeout(programado.current);
+    // Una pregunta a media corrida: el experimento se retoma después de contestar
+    if (!automatico && enCurso.current && /predijo|controles ya están|Ya pasaron/.test(enCurso.current)) reanudar.current = observacionPendiente.current ? null : enCurso.current;
+    enCurso.current = evento;
     const mio = ++turnoCompa.current;
     habla.current?.cancelar();
     if (automatico) {
@@ -544,6 +627,7 @@ export default function Laboratorio() {
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || "Error");
       if (mio !== turnoCompa.current) return;
+      setError("");
       if (d.dice) agregar({ de: "compa", texto: d.dice });
       setAnimo("hablando");
       const dicho = decirEnVoz(d.dice || "");
@@ -551,14 +635,23 @@ export default function Laboratorio() {
       if (mio !== turnoCompa.current) return;
       setAnimo("quieta");
       if (observarMs) {
+        // Si el alumno pregunta mientras corre, la explicación del resultado queda pendiente
+        observacionPendiente.current = observarMs;
         await esperar(observarMs);
         if (mio !== turnoCompa.current) return;
+        observacionPendiente.current = 0;
         compa(`Ya pasaron ${(observarMs / 1000).toFixed(1)} s. Mira los resultados y explícaselos al alumno, comparando con lo que predijo si predijo algo.`, true);
+        return;
       }
+      if (enCurso.current === evento) enCurso.current = null;
+      alTerminarCompa.current(retomar, automatico);
     } catch (e) {
       if (mio !== turnoCompa.current) return;
       setAnimo("quieta");
       setError(e instanceof Error ? e.message : String(e));
+      if (enCurso.current === evento) enCurso.current = null;
+      // Aunque falle la respuesta, la clase sigue donde iba
+      alTerminarCompa.current(retomar, automatico, true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -594,16 +687,39 @@ export default function Laboratorio() {
   };
 
   const predecir = (opcion: string) => {
-    const p = prediccion;
+    const p = prediccionRef.current;
     setPrediccion(null);
     agregar({ de: "alumno", texto: `${tx.tuPrediccion}: ${opcion}` });
     compa(`El alumno predijo: "${opcion}"${p ? ` (pregunta: ${p.pregunta})` : ""}. Ahora arma y corre el experimento para comprobarlo y usa observar.`);
   };
 
-  const hacerExperimento = (e: Experimento) => {
-    agregar({ de: "alumno", texto: `${tx.hacer}: ${e.titulo}` });
-    setPrediccion({ pregunta: e.pregunta, opciones: e.opciones });
-    historial.current.push({ de: "sistema", texto: `Experimento elegido: ${e.titulo}. Cambios: ${e.cambios.map((c) => `${c.id}=${c.valor}`).join(", ")}. Observar: ${e.observar}` });
+  // Arma el experimento a la vista y pide la predicción
+  const hacerExperimento = async (e: Experimento) => {
+    const mio = ++turnoCompa.current;
+    habla.current?.cancelar();
+    setPrediccion(null);
+    setExperimentoActivo(e.titulo);
+    agregar({ de: "alumno", texto: `${tx.experimento}: ${e.titulo}` });
+    historial.current.push({ de: "sistema", texto: `Experimento elegido: ${e.titulo}. Ya se pusieron los controles: ${e.cambios.map((c) => `${c.id}=${c.valor}`).join(", ")}. Observar: ${e.observar}` });
+    // Que se vea el laboratorio mientras se mueven los controles
+    refInstrumento.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    control.current?.reiniciar();
+    for (const c of e.cambios) {
+      if (mio !== turnoCompa.current) break;
+      await animarControl(c.id, c.valor);
+    }
+    setExperimentoActivo(null);
+    if (mio !== turnoCompa.current) return;
+    if (e.opciones.length >= 2) {
+      setPrediccion({ pregunta: e.pregunta, opciones: e.opciones });
+      // En pantallas angostas el chat queda abajo: se baja hasta la pregunta
+      if (window.innerWidth <= 1100) setTimeout(() => document.querySelector(".prediccion")?.scrollIntoView({ behavior: "smooth", block: "center" }), 150);
+      decirEnVoz(e.pregunta).terminado.then((acabo) => {
+        if (acabo && manosLibresRef.current && prediccionRef.current) escucharPara(predecirConVoz);
+      });
+    } else {
+      compa(`El alumno eligió el experimento "${e.titulo}" y los controles ya están puestos. Córrelo (reproducir) y usa observar.`);
+    }
   };
 
   // Armar un laboratorio
@@ -644,7 +760,18 @@ export default function Laboratorio() {
       return siguiente ? [...r, siguiente] : r;
     });
 
+  // Cada armado tiene su número; si el alumno se va, el armado viejo se detiene
+  const armadoId = useRef(0);
+  // Peticiones en curso, se cancelan al volver al inicio
+  const abortos = useRef(new Set<AbortController>());
+  const conAborto = () => {
+    const c = new AbortController();
+    abortos.current.add(c);
+    return c.signal;
+  };
+  const sesionClase = useRef(0);
   const prepararArmado = () => {
+    armadoId.current++;
     setSegundosEspera(0);
     setError("");
     setFalloFinal(false);
@@ -657,11 +784,12 @@ export default function Laboratorio() {
     setBitacora([{ paso: "escribir", estado: "activo" }]);
     setFase("armando");
     faseRef.current = "armando";
+    return armadoId.current;
   };
 
   // Escribe la simulación
   const generar = async (tema: string, idioma: Idioma, alCodigo: (c: string) => void, alLatido?: (s: number) => void): Promise<Simulacion> => {
-    const r = await fetch("/api/simulacion", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tema, idioma }) });
+    const r = await fetch("/api/simulacion", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tema, idioma }), signal: conAborto() });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Error");
     const lector = r.body!.getReader();
     const deco = new TextDecoder();
@@ -682,25 +810,28 @@ export default function Laboratorio() {
         else if (pieza.tipo === "error") throw new Error(pieza.error);
       }
     }
-    if (!s) throw new Error("La simulación llegó vacía");
+    if (!s) throw new Error(textos(idiomaRef.current).simVacia);
     return s;
   };
 
   // Prueba, comprueba y corrige; luego abre el lab
-  const verificar = async (s: Simulacion) => {
+  const verificar = async (s: Simulacion, id: number) => {
     const idioma = idiomaRef.current;
+    const sigue = () => id === armadoId.current;
     let actual: Simulacion = s;
     setCodigoVivo(actual.codigo);
     setComprobacion(null);
     anotar("hecho", { paso: "probar", estado: "activo" });
     for (let n = 0; n <= INTENTOS; n++) {
       let prueba = await probar(actual, n);
+      if (!sigue()) return;
       let comprobada: Comprobacion[] = [];
       if (!prueba && actual.pruebas?.length) {
         // Ya corre, faltan las pruebas de ciencia
         anotar("hecho", { paso: "comprobar", estado: "activo" });
         setComprobacion(null);
         comprobada = await comprobar(actual, control.current);
+        if (!sigue()) return;
         setComprobacion(comprobada);
         const malas = comprobada.filter((c) => !c.ok);
         if (malas.length) {
@@ -720,8 +851,10 @@ export default function Laboratorio() {
         }
       }
       if (!prueba) {
+        // Un momento para ver las pruebas en verde antes de abrir
         anotar("hecho", { paso: "listo", estado: "hecho" });
-        await esperar(1100);
+        await esperar(comprobada.length ? 1900 : 1100);
+        if (!sigue()) return;
         empezarLab(actual, comprobada);
         return;
       }
@@ -737,8 +870,9 @@ export default function Laboratorio() {
       setLineasNuevas(new Set());
       setLineaMala(prueba.linea);
       try {
-        const r = await fetch("/api/reparar", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sim: actual, problema: prueba.problema, idioma }) });
+        const r = await fetch("/api/reparar", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sim: actual, problema: prueba.problema, idioma }), signal: conAborto() });
         const d = await r.json();
+        if (!sigue()) return;
         if (!r.ok || !d.codigo) throw new Error(d.error || "Error");
         // Marca las líneas corregidas
         const viejas = new Set(actual.codigo.split("\n").map((l) => l.trim()));
@@ -753,6 +887,7 @@ export default function Laboratorio() {
         if (d.diagnostico) setDetalle(d.diagnostico);
         anotar("hecho", { paso: "probar", estado: "activo", otraVez: true });
       } catch (e) {
+        if (!sigue()) return;
         anotar("fallo");
         setError(e instanceof Error ? e.message : String(e));
         setFalloFinal(true);
@@ -762,23 +897,39 @@ export default function Laboratorio() {
   };
 
 
+  const temaArmado = useRef("");
   const armar = async (temaPedido: string) => {
     const t = temaPedido.trim();
     if (!t) return;
+    temaArmado.current = t;
     setClase(null);
     claseRef.current = null;
-    prepararArmado();
+    const id = prepararArmado();
     idiomaRef.current = idioma;
-    voz.current = await vozPara(idioma, nombreVoz);
+    // La voz se busca mientras arranca, sin hacer esperar la pantalla
+    vozPara(idioma, nombreVoz).then((v) => (voz.current = v));
     let s: Simulacion;
     try {
-      s = await generar(t, idioma, setCodigoVivo, setSegundosEspera);
+      s = await generar(t, idioma, (c) => id === armadoId.current && setCodigoVivo(c), (seg) => id === armadoId.current && setSegundosEspera(seg));
     } catch (e) {
+      if (id !== armadoId.current) return;
       setError(e instanceof Error ? e.message : String(e));
       setFase("inicio");
+      faseRef.current = "inicio";
       return;
     }
-    await verificar(s);
+    if (id !== armadoId.current) return;
+    await verificar(s, id);
+  };
+
+  // Reintenta lo mismo: el paso de la clase o el último tema
+  const otraVez = () => {
+    const k = claseRef.current;
+    const p = k?.pasos[pasoRef.current];
+    if (k && p?.tipo === "laboratorio") {
+      adelantos.current.delete(temaLab(p));
+      irAPaso(pasoRef.current);
+    } else armar(temaArmado.current || tema);
   };
 
   // Clase
@@ -814,74 +965,255 @@ export default function Laboratorio() {
     return a;
   };
 
-  const temaLab = (p: Extract<PasoClase, { tipo: "laboratorio" }>) => `${p.tema}${p.objetivo ? `. Lo que el alumno debe descubrir: ${p.objetivo}` : ""}`;
+  const temaLab = (p: Extract<PasoClase, { tipo: "laboratorio" }>) =>
+    `${p.tema}${p.objetivo ? (idiomaRef.current === "en" ? `. What the student should discover: ${p.objetivo}` : `. Lo que el alumno debe descubrir: ${p.objetivo}`) : ""}`;
 
-  const decirPaso = (texto: string, alAvanzar?: (f: number) => void) => {
+  const decirPaso = (texto: string, alAvanzar?: (f: number) => void, globo = true, despues?: () => void) => {
+    cerrarMicrofono();
     turnoCompa.current++;
     habla.current?.cancelar();
-    if (!texto) return;
-    agregar({ de: "compa", texto });
+    cancelarProgramado();
+    if (!texto) return despues?.();
+    // Al regresar a un paso ya visto, lo dice otra vez sin repetir el globo
+    if (globo) agregar({ de: "compa", texto });
     setAnimo("hablando");
-    decirEnVoz(texto, alAvanzar).terminado.then(() => {
-      setAnimo("quieta");
-      alAvanzar?.(1);
+    const n = { paso: pasoRef.current, texto, letra: 0, terminada: false, porPregunta: false, alAvanzar };
+    narracion.current = n;
+    decirEnVoz(texto, (f) => {
+      n.letra = Math.round(f * texto.length);
+      alAvanzar?.(f);
+    }).terminado.then((acabo) => {
+      n.terminada = acabo;
+      if (acabo || (narracion.current === n && !n.porPregunta)) setAnimo("quieta");
+      // Cortada por algo que no es una pregunta: el subtítulo no se queda pegado
+      if (!acabo && !n.porPregunta && narracion.current === n) {
+        fraseActual.current = "";
+        setSubtitulo("");
+      }
+      // Si lo cortó una pregunta, la hoja se queda donde iba hasta retomar
+      if (acabo || !n.porPregunta) alAvanzar?.(1);
+      if (acabo) despues?.();
     });
+  };
+
+  // Manos libres
+
+  const cancelarProgramado = () => {
+    if (programado.current) clearTimeout(programado.current);
+    programado.current = null;
+  };
+  const programar = (f: () => void, ms: number) => {
+    cancelarProgramado();
+    programado.current = setTimeout(() => {
+      programado.current = null;
+      f();
+    }, ms);
+  };
+
+  // Cierra el micrófono sin mandar nada: Probeta nunca escucha mientras habla
+  const cerrarMicrofono = () => {
+    if (!oido.current) return;
+    oido.current.cancelar();
+    oido.current = null;
+    destinoVoz.current = null;
+    silencioVoz.current = null;
+    setParcial("");
+  };
+
+  // Abre el micrófono y manda lo que oiga a "destino" (por defecto, es una pregunta)
+  const escucharPara = (destino: ((dicho: string) => void) | null, alSilencio?: () => void) => {
+    destinoVoz.current = destino;
+    silencioVoz.current = alSilencio ?? null;
+    empezarAEscuchar();
+  };
+
+  // Qué sigue cuando termina de hablar en un paso de la clase
+  const siguienteSolo = (i: number) => {
+    if (!manosLibresRef.current || faseRef.current !== "clase" || pasoRef.current !== i) return;
+    const k = claseRef.current;
+    const p = k?.pasos[i];
+    if (!k || !p) return;
+    if (p.tipo === "pregunta" && !resueltos.current.has(i)) {
+      escucharPara((d) => responderConVoz(p, i, d));
+      return;
+    }
+    if ((p.tipo === "explicar" || p.tipo === "pregunta") && i + 1 < k.pasos.length) {
+      programar(() => {
+        if (pasoRef.current === i && faseRef.current === "clase" && manosLibresRef.current) irAPaso(i + 1);
+      }, 1600);
+      return;
+    }
+    // Ordenar necesita manos: escucha "siguiente" o una duda
+    if (p.tipo === "ordenar") escucharPara(null);
+  };
+
+  // Retoma la explicación desde la frase donde la cortaron
+  const retomarPaso = (r: NonNullable<typeof narracion.current>) => continuarNarracion(r, true);
+  const continuarNarracion = (corte: NonNullable<typeof narracion.current>, conAviso: boolean) => {
+    // Desde el inicio de la frase donde se quedó, nunca a media palabra
+    const frase = frasesDe(corte.texto).find((f) => corte.letra < f.hasta);
+    const r = { ...corte, letra: frase ? frase.desde : corte.letra };
+    const resto = r.texto.slice(r.letra).trim();
+    if (!resto) {
+      r.alAvanzar?.(1);
+      return siguienteSolo(r.paso);
+    }
+    const pre = !conAviso ? "" : idiomaRef.current === "en" ? "Back to where we were. " : "Sigamos donde íbamos. ";
+    const total = r.texto.length;
+    const largo = pre.length + resto.length;
+    const avance = r.alAvanzar;
+    decirPaso(pre + resto, avance ? (f) => avance(Math.min(1, (r.letra + Math.max(0, f * largo - pre.length)) / total)) : undefined, false, () => siguienteSolo(r.paso));
+  };
+
+  // Palabras para avanzar sin tocar nada
+  const esSiguiente = (d: string) => /^\s*(siguiente|sigue|sigamos|continua|continúa|continuar|adelante|next|continue|go on|keep going)\b/i.test(d);
+
+  // Respuesta dicha en voz alta a una pregunta de la clase
+  const responderConVoz = (p: Extract<PasoClase, { tipo: "pregunta" }>, i: number, dicho: string) => {
+    if (pasoRef.current !== i) return;
+    if (esSiguiente(dicho)) return irAPaso(i + 1);
+    const idx = elegirOpcion(dicho, p.opciones.map((o) => o.texto), idiomaRef.current);
+    if (idx !== null) {
+      intentosVoz.current = 0;
+      setRespuestaVoz({ i: idx, n: Date.now() });
+      return;
+    }
+    // Si suena a pregunta, la contesta Probeta; si no, pide la opción otra vez
+    if (/\b(por que|porque|por qué|que es|qué es|como|cómo|why|what|how)\b/i.test(dicho) || dicho.trim().split(/\s+/).length > 7) return decirAlCompa(dicho);
+    agregar({ de: "alumno", texto: dicho });
+    // Después de tres intentos, deja de escuchar y dice cómo seguir
+    if (++intentosVoz.current > 2) return decirPaso(textos(idiomaRef.current).tocaOpcion);
+    decirPaso(textos(idiomaRef.current).cualOpcion, undefined, true, () => escucharPara((d) => responderConVoz(p, i, d)));
+  };
+
+  // Predicción dicha en voz alta en el laboratorio
+  const predecirConVoz = (dicho: string) => {
+    const p = prediccionRef.current;
+    if (!p) return decirAlCompa(dicho);
+    const idx = elegirOpcion(dicho, p.opciones, idiomaRef.current);
+    if (idx === null) return decirAlCompa(dicho);
+    predecir(p.opciones[idx]);
+  };
+
+  // Lo que dice el alumno sin que se le haya preguntado nada: "siguiente" avanza, lo demás es una pregunta
+  alOir.current = (d: string) => {
+    const k = claseRef.current;
+    if (esSiguiente(d) && k && (faseRef.current === "clase" || faseRef.current === "lab")) {
+      agregar({ de: "alumno", texto: d });
+      if (pasoRef.current + 1 < k.pasos.length) irAPaso(pasoRef.current + 1);
+      else decirPaso(textos(idiomaRef.current).finClase);
+      return;
+    }
+    decirAlCompa(d);
+  };
+
+  alTerminarCompa.current = (retomar, automatico, fallo = false) => {
+    if (retomar && pasoRef.current === retomar.paso && faseRef.current === "clase") return retomarPaso(retomar);
+    if (fallo) {
+      if (manosLibresRef.current && faseRef.current === "clase") siguienteSolo(pasoRef.current);
+      return;
+    }
+    // Contestó una pregunta hecha mientras corría el experimento: ahora explica el resultado
+    if (!automatico && observacionPendiente.current && faseRef.current === "lab") {
+      const ms = observacionPendiente.current;
+      observacionPendiente.current = 0;
+      compa(`Ya pasaron ${(ms / 1000).toFixed(1)} s. Mira los resultados y explícaselos al alumno, comparando con lo que predijo si predijo algo.`, true);
+      return;
+    }
+    if (!automatico && reanudar.current && faseRef.current === "lab") {
+      const e = reanudar.current;
+      reanudar.current = null;
+      compa(e, true);
+      return;
+    }
+    if (!manosLibresRef.current) return;
+    if (faseRef.current === "clase") return siguienteSolo(pasoRef.current);
+    if (faseRef.current !== "lab") return;
+    if (prediccionRef.current) return escucharPara(predecirConVoz);
+    // Ya explicó el resultado en un laboratorio de la clase: escucha "siguiente" o una duda, y si nadie habla, sigue
+    const k = claseRef.current;
+    const i = pasoRef.current;
+    if (automatico && k && i + 1 < k.pasos.length) {
+      escucharPara(null, () => {
+        if (manosLibresRef.current && pasoRef.current === i && faseRef.current === "lab") irAPaso(i + 1);
+      });
+    }
   };
 
   const irAPaso = async (i: number) => {
     const k = claseRef.current;
     if (!k || i < 0 || i >= k.pasos.length) return;
     const p = k.pasos[i];
+    const yaVisto = vistosRef.current.has(i);
+    cerrarMicrofono();
+    setRespuestaVoz(null);
     pasoRef.current = i;
+    armadoId.current++;
     setPasoClase(i);
     setVistos((v) => new Set(v).add(i));
     setPrediccion(null);
     setDescripcion("");
+    // El siguiente paso se va sintetizando mientras se dice este
+    const despues = k.pasos[i + 1];
+    const adelantarVoz = () => despues && !mudoRef.current && naturalRef.current && precalentar(despues.dice, naturalRef.current);
     if (p.tipo !== "laboratorio") {
       setFase("clase");
       faseRef.current = "clase";
       setAvanceHoja(0);
-      decirPaso(p.dice, p.tipo === "explicar" ? setAvanceHoja : undefined);
+      intentosVoz.current = 0;
+      decirPaso(p.dice, p.tipo === "explicar" ? setAvanceHoja : undefined, !yaVisto, () => siguienteSolo(i));
+      adelantarVoz();
       return;
     }
+    adelantarVoz();
     // Si ya estaba escrito, solo se prueba
     turnoCompa.current++;
     habla.current?.cancelar();
-    prepararArmado();
-    const a = adelantar(temaLab(p));
-    setCodigoVivo(a.codigo);
-    a.alCodigo = (c) => {
-      if (pasoRef.current === i) setCodigoVivo(c);
+    const id = prepararArmado();
+    // Lo que ya va escrito se ve, y lo nuevo llega en vivo
+    const seguir = (a: Adelanto) => {
+      setCodigoVivo(a.codigo);
+      a.alCodigo = (c) => {
+        if (id === armadoId.current) setCodigoVivo(c);
+      };
+      setSegundosEspera(a.segundos);
+      a.alLatido = (seg) => {
+        if (id === armadoId.current) setSegundosEspera(seg);
+      };
+      return a;
     };
-    setSegundosEspera(a.segundos);
-    a.alLatido = (seg) => {
-      if (pasoRef.current === i) setSegundosEspera(seg);
-    };
+    const a = seguir(adelantar(temaLab(p)));
     let s: Simulacion;
     try {
       s = await a.promesa;
     } catch {
+      if (id !== armadoId.current) return;
       // Si falló, otra vez a la vista
       adelantos.current.delete(temaLab(p));
       try {
-        s = await adelantar(temaLab(p)).promesa;
+        s = await seguir(adelantar(temaLab(p))).promesa;
       } catch (e) {
+        if (id !== armadoId.current) return;
         setError(e instanceof Error ? e.message : String(e));
         setFalloFinal(true);
         return;
       }
     }
-    if (pasoRef.current !== i) return;
-    await verificar(s);
+    if (pasoRef.current !== i || id !== armadoId.current) return;
+    await verificar(s, id);
   };
 
   const empezarClase = async (temaPedido: string) => {
     const t = temaPedido.trim();
     if (!t && !foto) return;
+    const sesion = ++sesionClase.current;
     setError("");
     idiomaRef.current = idioma;
-    voz.current = await vozPara(idioma, nombreVoz);
+    // La voz se busca mientras arranca, sin hacer esperar la pantalla
+    vozPara(idioma, nombreVoz).then((v) => (voz.current = v));
     adelantos.current = new Map();
+    resueltos.current = new Set();
+    respuestasClase.current = new Map();
     setPlanVivo(null);
     setSegundosEspera(0);
     setClase(null);
@@ -896,6 +1228,7 @@ export default function Laboratorio() {
     setPlanCompleto(false);
     // Arranca con el primer paso completo
     const recibir = (plan: Clase, final: boolean) => {
+      if (sesion !== sesionClase.current) return;
       const completos = final ? plan.pasos : plan.pasos.slice(0, Math.max(0, plan.pasos.length - 1));
       if (!completos.length) return;
       const actual = claseRef.current;
@@ -914,13 +1247,15 @@ export default function Laboratorio() {
         claseRef.current = otra;
       }
       for (const p of completos) if (p.tipo === "laboratorio") adelantar(temaLab(p));
+      // Lo que dirá en los primeros pasos se sintetiza mientras se arma la clase
+      if (!mudoRef.current && naturalRef.current) for (const p of completos.slice(0, 2)) precalentar(p.dice, naturalRef.current);
       if (!empezo) {
         empezo = true;
         irAPaso(0);
       }
     };
     try {
-      const r = await fetch("/api/clase", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tema: t, idioma, imagen: foto }) });
+      const r = await fetch("/api/clase", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tema: t, idioma, imagen: foto }), signal: conAborto() });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Error");
       const lector = r.body!.getReader();
       const deco = new TextDecoder();
@@ -942,8 +1277,9 @@ export default function Laboratorio() {
           else if (pieza.tipo === "error") throw new Error(pieza.error);
         }
       }
-      if (!k) throw new Error("La clase llegó vacía");
+      if (!k) throw new Error(textos(idiomaRef.current).claseVacia);
     } catch (e) {
+      if (sesion !== sesionClase.current) return;
       setPlanCompleto(true);
       if (empezo) {
         // Ya empezó: se queda con los pasos que llegaron
@@ -954,6 +1290,7 @@ export default function Laboratorio() {
       setFase("inicio");
       return;
     }
+    if (sesion !== sesionClase.current) return;
     setPlanVivo(k);
     recibir(k, true);
     setPlanCompleto(true);
@@ -973,12 +1310,23 @@ export default function Laboratorio() {
     setClase(otra);
     claseRef.current = otra;
     setVistos((v) => new Set([...v].map((x) => (x > pasoRef.current ? x + 1 : x))));
+    // Las respuestas de los pasos que se recorren conservan su lugar
+    const correr = (x: number) => (x > pasoRef.current ? x + 1 : x);
+    resueltos.current = new Set([...resueltos.current].map(correr));
+    respuestasClase.current = new Map([...respuestasClase.current].map(([x, r]) => [correr(x), r]));
     irAPaso(pasoRef.current + 1);
   };
 
   const responderPregunta = (p: Extract<PasoClase, { tipo: "pregunta" }>, o: { texto: string; correcta: boolean; explicacion: string }) => {
     agregar({ de: "alumno", texto: o.texto });
-    decirPaso(o.explicacion);
+    const i = pasoRef.current;
+    respuestasClase.current.set(i, p.opciones.indexOf(o as (typeof p.opciones)[number]));
+    if (o.correcta) resueltos.current.add(i);
+    decirPaso(o.explicacion, undefined, true, () => {
+      if (!manosLibresRef.current) return;
+      if (o.correcta) siguienteSolo(i);
+      else if (++intentosVoz.current <= 2) escucharPara((d) => responderConVoz(p, i, d));
+    });
     historial.current.push({ de: "sistema", texto: o.correcta ? "El alumno contestó bien." : `El alumno escogió una opción equivocada: "${o.texto}". Idea equivocada probable: ${o.explicacion}` });
   };
 
@@ -990,18 +1338,25 @@ export default function Laboratorio() {
       habla.current?.cancelar();
       control.current?.pausar();
     } else if (c === "repetir") {
+      // Lo vuelve a decir sin repetir el globo
       const ultimo = [...historial.current].reverse().find((m) => m.de === "compa");
-      if (ultimo) decirPaso(ultimo.texto);
+      if (ultimo) {
+        turnoCompa.current++;
+        setAnimo("hablando");
+        decirEnVoz(ultimo.texto).terminado.then(() => setAnimo("quieta"));
+      }
     } else if (c === "no_entiendo") decirAlCompa(textos(idiomaRef.current).noEntendi);
     else if (c === "ejemplo") decirAlCompa(textos(idiomaRef.current).otroEjemplo);
   };
 
   const abrirDemo = async (id: string) => {
+    cerrarMicrofono();
     setClase(null);
     claseRef.current = null;
     setError("");
     idiomaRef.current = idioma;
-    voz.current = await vozPara(idioma, nombreVoz);
+    // La voz se busca mientras arranca, sin hacer esperar la pantalla
+    vozPara(idioma, nombreVoz).then((v) => (voz.current = v));
     const s = (await fetch(`/demos/${id}.${idioma}.json`).then((r) => r.json())) as Simulacion;
     simRef.current = s;
     setSim(s);
@@ -1011,6 +1366,12 @@ export default function Laboratorio() {
   };
 
   const volver = () => {
+    cerrarMicrofono();
+    setAnimo("quieta");
+    armadoId.current++;
+    sesionClase.current++;
+    for (const c of abortos.current) c.abort();
+    abortos.current.clear();
     setClase(null);
     claseRef.current = null;
     setPlanVivo(null);
@@ -1026,13 +1387,28 @@ export default function Laboratorio() {
   };
 
   // Voz del alumno
+  const terminarRef = useRef<() => void>(() => {});
   const empezarAEscuchar = useCallback(() => {
     if (oido.current) return;
     if (!puedeEscuchar()) return setError(textos(idiomaRef.current).sinVoz);
+    // Una pregunta del alumno pausa lo que iba a pasar solo y marca dónde se quedó la explicación
+    if (!destinoVoz.current) {
+      const n = narracion.current;
+      if (n && !n.terminada) n.porPregunta = true;
+    }
+    if (programado.current) clearTimeout(programado.current);
     turnoCompa.current++;
     habla.current?.cancelar();
+    speechSynthesis?.cancel();
+    setError("");
+    setSubtitulo("");
+    fraseActual.current = "";
     setAnimo("escuchando");
-    oido.current = escuchar(idiomaRef.current, setParcial);
+    oido.current = escuchar(idiomaRef.current, setParcial, (fallo) => {
+      const tx2 = textos(idiomaRef.current);
+      if (fallo) setError(fallo === "permiso" ? tx2.sinMicro : fallo === "red" ? tx2.sinRedVoz : tx2.vozFallo);
+      terminarRef.current();
+    });
   }, []);
 
   const terminarDeEscuchar = useCallback(async () => {
@@ -1042,9 +1418,17 @@ export default function Laboratorio() {
     const dicho = await o.detener();
     setParcial("");
     setAnimo("quieta");
-    if (dicho.trim().length > 1) decirAlCompa(dicho);
+    const destino = destinoVoz.current;
+    const silencio = silencioVoz.current;
+    destinoVoz.current = null;
+    silencioVoz.current = null;
+    if (dicho.trim().length > 1) (destino ?? alOir.current)(dicho);
+    else silencio?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  terminarRef.current = terminarDeEscuchar;
+  // Un toque prende el micrófono; se apaga solo al terminar de hablar o con otro toque
+  const alternarEscucha = () => (oido.current ? terminarDeEscuchar() : empezarAEscuchar());
 
   useEffect(() => {
     if (fase !== "lab" && fase !== "clase") return;
@@ -1068,6 +1452,11 @@ export default function Laboratorio() {
 
   useEffect(() => () => habla.current?.cancelar(), []);
 
+  // El lector de pantalla usa el idioma de la interfaz
+  useEffect(() => {
+    document.documentElement.lang = idioma;
+  }, [idioma]);
+
   // La conversación siempre muestra lo último
   const cajaConversacion = useRef<HTMLOListElement>(null);
   useEffect(() => {
@@ -1087,14 +1476,14 @@ export default function Laboratorio() {
 
   // Pantallas
   const panelCompa = (
-    <aside className="compa" aria-label={tx.compa}>
+    <aside className="compa" aria-label={tx.compa} ref={refCompa}>
       <div className="compa-cabeza">
         <Mascota animo={animo} tamano={64} />
         <div>
           <h2>{tx.compaNombre}</h2>
           <p className="compa-rol">{tx.compaRol}</p>
           <p className="compa-estado" aria-live="polite">
-            {animo === "pensando" ? tx.pensando : animo === "escuchando" ? parcial || tx.escuchando : ""}
+            {animo === "pensando" ? tx.pensando : animo === "escuchando" ? tx.escuchando : ""}
           </p>
         </div>
         <button className={`compa-senas${senas ? " activo" : ""}`} aria-pressed={senas} onClick={() => setSenas((x) => !x)}>
@@ -1108,10 +1497,14 @@ export default function Laboratorio() {
             etiqueta={tx.conVoz}
             alCambiar={(v) => {
               setMudo(!v);
-              if (!v) {
-                speechSynthesis?.cancel();
-                habla.current?.cancelar();
-              }
+              mudoRef.current = !v;
+              // Lo que iba diciendo sigue con subtítulos, desde la frase donde iba
+              const n = narracion.current;
+              const seguir = n && !n.terminada && faseRef.current === "clase" && n.paso === pasoRef.current ? { ...n } : null;
+              if (seguir) n!.porPregunta = true;
+              speechSynthesis?.cancel();
+              habla.current?.cancelar();
+              if (seguir) setTimeout(() => continuarNarracion(seguir, false), 50);
             }}
           />
           <span>{mudo ? tx.soloLeer : tx.conVoz}</span>
@@ -1122,7 +1515,7 @@ export default function Laboratorio() {
             value={eleccionVoz}
             onChange={(e) => {
               const v = e.target.value;
-              setNombreVoz(v);
+              setVocesElegidas((g) => ({ ...g, [idioma]: v }));
               speechSynthesis.cancel();
               habla.current?.cancelar();
               if (v.startsWith("natural:")) {
@@ -1160,12 +1553,43 @@ export default function Laboratorio() {
           </select>
         )}
       </div>
+      {/* Grande y abajo, para que se vea en el proyector mientras escucha */}
+      {animo === "escuchando" && (
+        <div className="escucha-flotante" aria-hidden>
+          <i />
+          <b>{tx.teEscucho}</b>
+          <span>{parcial ? (parcial.length > 70 ? "…" + parcial.slice(-70) : parcial) : "…"}</span>
+        </div>
+      )}
+      <div className="compa-voz compa-manos" title={tx.manosLibresDetalle}>
+        <div className="compa-voz-mudo">
+          <Interruptor
+            encendido={manosLibres}
+            etiqueta={tx.manosLibres}
+            alCambiar={(v) => {
+              setManosLibres(v);
+              manosLibresRef.current = v;
+              try {
+                localStorage.setItem("probeta-manos-libres", v ? "1" : "0");
+              } catch {}
+              if (!v) return cancelarProgramado();
+              // Si ya terminó de hablar, arranca desde aquí
+              const n = narracion.current;
+              if (faseRef.current === "clase" && (!n || n.terminada)) siguienteSolo(pasoRef.current);
+              else if (faseRef.current === "lab" && prediccionRef.current && !oido.current) escucharPara(predecirConVoz);
+            }}
+          />
+          <span>{tx.manosLibres}</span>
+        </div>
+        <small>{tx.manosLibresAyuda}</small>
+      </div>
       {senas && (
         <div className="compa-camara">
           <CamaraLSM
             idioma={idiomaRef.current}
             activa={senas}
             alComando={alComandoSena}
+            alPreguntaVoz={puedeEscuchar() ? () => escucharPara(null) : undefined}
             alDeletreo={(texto, terminado) => {
               setEscrito(texto);
               if (terminado) {
@@ -1182,19 +1606,20 @@ export default function Laboratorio() {
             {m.texto}
           </li>
         ))}
+        {prediccion && (
+          <li className="prediccion">
+            <p>{prediccion.pregunta}</p>
+            <div className="prediccion-opciones">
+              {prediccion.opciones.map((o) => (
+                <button key={o} onClick={() => predecir(o)}>
+                  {o}
+                </button>
+              ))}
+            </div>
+          </li>
+        )}
       </ol>
-      {prediccion && (
-        <div className="prediccion">
-          <p>{prediccion.pregunta}</p>
-          <div className="prediccion-opciones">
-            {prediccion.opciones.map((o) => (
-              <button key={o} onClick={() => predecir(o)}>
-                {o}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      {error && <p className="error">{error}</p>}
       <form
         className="compa-entrada"
         onSubmit={(e) => {
@@ -1207,20 +1632,25 @@ export default function Laboratorio() {
         <button
           type="button"
           className={`redondo microfono${animo === "escuchando" ? " activo" : ""}`}
-          onPointerDown={empezarAEscuchar}
-          onPointerUp={terminarDeEscuchar}
-          onPointerLeave={() => oido.current && terminarDeEscuchar()}
-          aria-label={tx.hablar}
-          title={tx.hablar}
+          onClick={alternarEscucha}
+          aria-pressed={animo === "escuchando"}
+          aria-label={animo === "escuchando" ? tx.dejarDeEscuchar : tx.hablar}
+          title={animo === "escuchando" ? tx.dejarDeEscuchar : tx.hablar}
         >
           <IconoMicrofono />
         </button>
-        <input value={escrito} onChange={(e) => setEscrito(e.target.value)} placeholder={tx.escribe} aria-label={tx.escribe} />
+        <input
+          value={animo === "escuchando" ? parcial : escrito}
+          readOnly={animo === "escuchando"}
+          className={animo === "escuchando" ? "oyendo" : ""}
+          onChange={(e) => setEscrito(e.target.value)}
+          placeholder={animo === "escuchando" ? tx.escuchandoTe : tx.escribe}
+          aria-label={tx.escribe}
+        />
         <button type="submit" className="redondo" disabled={!escrito.trim()} aria-label={tx.enviar}>
           <IconoEnviar />
         </button>
       </form>
-      {error && <p className="error">{error}</p>}
     </aside>
   );
 
@@ -1266,7 +1696,7 @@ export default function Laboratorio() {
       </button>
       {clase ? <h1 className="cabecera-titulo">{clase.titulo}</h1> : fase === "lab" && sim && <h1 className="cabecera-titulo">{sim.titulo}</h1>}
       {fase === "inicio" && (
-        <div className="idiomas" role="group" aria-label="Idioma">
+        <div className="idiomas" role="group" aria-label={idioma === "en" ? "Language" : "Idioma"}>
           {(["es", "en"] as Idioma[]).map((i) => (
             <button key={i} className={i === idioma ? "elegido" : ""} aria-pressed={i === idioma} onClick={() => {
                 setIdioma(i);
@@ -1313,8 +1743,15 @@ export default function Laboratorio() {
                     capture="environment"
                     onChange={async (e) => {
                       const f = e.target.files?.[0];
-                      if (f) setFoto(await achicarFoto(f));
                       e.target.value = "";
+                      if (!f) return;
+                      // Un archivo que no es imagen o viene dañado avisa en vez de no hacer nada
+                      try {
+                        setError("");
+                        setFoto(await achicarFoto(f));
+                      } catch {
+                        setError(tx.fotoMala);
+                      }
                     }}
                   />
                 </label>
@@ -1332,6 +1769,9 @@ export default function Laboratorio() {
             </form>
             {error && <p className="error">{error}</p>}
             <p className="portada-explica">{tx.explicacion}</p>
+            <Link href="/aprender" className="texto-boton portada-lsm">
+              {tx.aprenderLSM}
+            </Link>
           </div>
           <div className="portada-demos">
             <h2>{tx.oAbre}</h2>
@@ -1352,12 +1792,12 @@ export default function Laboratorio() {
   }
 
   if (fase === "planeando") {
-    const pasos = planVivo?.pasos ?? [];
+    const pasos = (planVivo?.pasos ?? []).filter((p) => p.titulo);
     return (
       <main className="pagina planeando">
         {cabecera}
         <section className="plan">
-          <Mascota animo="pensando" tamano={70} />
+          <Mascota animo="preparando" tamano={84} nivel={Math.min(1, 0.15 + pasos.length / 7)} />
           <h1>{planVivo?.titulo || tx.preparando}</h1>
           {planVivo?.resumen ? <p className="plan-resumen">{planVivo.resumen}</p> : segundosEspera > 0 && <p className="plan-resumen">{tx.pensandoSeg(segundosEspera)}</p>}
           <ol className="plan-pasos">
@@ -1393,7 +1833,15 @@ export default function Laboratorio() {
                 paso={p}
                 idioma={idiomaRef.current}
                 alResponder={(o) => responderPregunta(p, o)}
-                alLaboratorio={(o) => armarExtra.current(`Un experimento que muestre por qué esta idea está equivocada: "${o.texto}" (pregunta: ${p.pregunta}). ${o.explicacion}`)}
+                porVoz={respuestaVoz}
+                inicial={respuestasClase.current.get(pasoClase) ?? null}
+                alLaboratorio={(o) =>
+                  armarExtra.current(
+                    idiomaRef.current === "en"
+                      ? `An experiment that shows why this idea is wrong: "${o.texto}" (question: ${p.pregunta}). ${o.explicacion}`
+                      : `Un experimento que muestre por qué esta idea está equivocada: "${o.texto}" (pregunta: ${p.pregunta}). ${o.explicacion}`,
+                  )
+                }
               />
             )}
             {p?.tipo === "ordenar" && (
@@ -1429,25 +1877,27 @@ export default function Laboratorio() {
                   {r.paso === "escribir" && (codigoVivo || segundosEspera > 0) && (
                     <span className="armado-cuenta">
                       {" "}
-                      ({codigoVivo ? `${lineasCodigo.length} ${tx.lineas}` : tx.pensandoSeg(segundosEspera)})
+                      ({codigoVivo ? `${lineasCodigo.length} ${lineasCodigo.length === 1 ? tx.linea : tx.lineas}` : tx.pensandoSeg(segundosEspera)})
                     </span>
                   )}
                   {r.paso === "comprobar" && i === bitacora.findLastIndex((x) => x.paso === "comprobar") && comprobacion && (
                     <ListaPruebas lista={comprobacion} idioma={idioma} />
                   )}
+                  {/* Qué falló y qué se corrigió, junto al paso de corregir */}
+                  {r.paso === "corregir" && i === bitacora.findLastIndex((x) => x.paso === "corregir") && detalle && <p className="armado-detalle">{detalle}</p>}
                 </li>
               ))}
             </ol>
-            {detalle && <p className="armado-detalle">{detalle}</p>}
+            {error && <p className="error">{error}</p>}
             {falloFinal && (
               <div className="armado-fallo">
-                <p>{tx.falloFinal}</p>
+                {!error && <p>{tx.falloFinal}</p>}
                 {simPendiente && (
                   <button className="principal" onClick={() => empezarLab(simPendiente, comprobacion)}>
                     {tx.abrirIgual}
                   </button>
                 )}
-                <button className={simPendiente ? "" : "principal"} onClick={() => armar(tema)}>
+                <button className={simPendiente ? "" : "principal"} onClick={otraVez}>
                   {tx.otraVez}
                 </button>
                 <button onClick={volver}>{tx.nuevo}</button>
@@ -1483,7 +1933,7 @@ export default function Laboratorio() {
             )}
             {sim && paso !== "escribir" && (
               <div className="armado-vista">
-                <Sandbox key={intento} ref={control} codigo={sim.codigo} alListo={alListo} alEstado={alEstado} alError={alError} />
+                <Sandbox key={intento} ref={control} codigo={sim.codigo} titulo={sim.titulo} alListo={alListo} alEstado={alEstado} alError={alError} />
               </div>
             )}
           </div>
@@ -1511,13 +1961,13 @@ export default function Laboratorio() {
               }}
             />
           )}
-          <div className="instrumento">
+          <div className="instrumento" ref={refInstrumento}>
             {subtitulo && (
               <p className="subtitulo" aria-hidden>
                 <b>{tx.compaNombre}:</b> {subtitulo}
               </p>
             )}
-            {sim && <Sandbox key={`lab-${intento}`} ref={control} codigo={sim.codigo} alListo={alListo} alEstado={alEstado} alError={alError} />}
+            {sim && <Sandbox key={`lab-${intento}`} ref={control} codigo={sim.codigo} titulo={sim.titulo} alListo={alListo} alEstado={alEstado} alError={alError} />}
           </div>
           <div className="tablero">
             <div className="reproduccion">
@@ -1571,7 +2021,7 @@ export default function Laboratorio() {
           </div>
           {defs && (
             <div className="lecturas">
-              <div className="medidores">
+              <div className="medidores" style={{ "--columnas": columnasDe(defs.medidores.length) } as React.CSSProperties}>
                 {defs.medidores.map((m) => (
                   <div key={m.id} className="medidor">
                     <span>{m.nombre}</span>
@@ -1606,26 +2056,31 @@ export default function Laboratorio() {
               filas={filas}
               idioma={idiomaRef.current}
               alAnotar={() => estado.current && anotarFila(estado.current)}
+              hayDatos={!esperandoLanzar && Object.values(medidas).some((v) => v != null)}
               alBorrar={(n) => setFilas((fs) => fs.filter((f) => f.n !== n))}
               alLimpiar={() => setFilas([])}
             />
           )}
           {sim && (
             <div className="cuaderno">
-              <section>
-                <h2>{tx.experimentos}</h2>
-                <ol className="experimentos">
-                  {sim.experimentos.map((e, i) => (
-                    <li key={i}>
-                      <div>
-                        <b>{e.titulo}</b>
-                        <span>{e.pregunta}</span>
-                      </div>
-                      <button onClick={() => hacerExperimento(e)}>{tx.hacer}</button>
-                    </li>
-                  ))}
-                </ol>
-              </section>
+              {sim.experimentos.length > 0 && (
+                <section>
+                  <h2>{tx.experimentos}</h2>
+                  <ol className="experimentos">
+                    {sim.experimentos.map((e, i) => (
+                      <li key={i}>
+                        <div>
+                          <b>{e.titulo}</b>
+                          <span>{e.pregunta}</span>
+                        </div>
+                        <button onClick={() => hacerExperimento(e)} disabled={experimentoActivo !== null} aria-busy={experimentoActivo === e.titulo}>
+                          {experimentoActivo === e.titulo ? tx.armandoExperimento : tx.hacer}
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              )}
               <section className="comprobado">
                 <h2>{tx.comprobado}</h2>
                 {comprobacion?.some((c) => !c.ok) && <p className="aviso">{tx.avisoCiencia}</p>}
@@ -1651,7 +2106,9 @@ export default function Laboratorio() {
                   {sim.codigo.split("\n").map((l, i) => (
                     <span key={i} className="codigo-linea">
                       <i>{i + 1}</i>
-                      {l}
+                      <span className="codigo-texto" style={{ "--s": l.length - l.trimStart().length } as React.CSSProperties}>
+                        {l}
+                      </span>
                     </span>
                   ))}
                 </pre>

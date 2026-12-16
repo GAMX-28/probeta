@@ -21,6 +21,7 @@ export type ControlSim = {
 
 type Props = {
   codigo: string;
+  titulo?: string;
   alListo: (d: Definiciones) => void;
   alEstado: (e: EstadoSim, graficas: PuntosNuevos) => void;
   alError: (e: ErrorSim) => void;
@@ -37,13 +38,14 @@ function documento(codigo: string, js: string) {
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLITICA}"><style>html,body{margin:0;height:100%;overflow:hidden;background:#fff}canvas{display:block}</style></head><body><canvas id="lienzo"></canvas><script>window.__CODIGO__=${seguro};</script><script>${js.replace(/<\//g, "<\\/")}</script></body></html>`;
 }
 
-const Sandbox = forwardRef<ControlSim, Props>(function Sandbox({ codigo, alListo, alEstado, alError }, ref) {
+const Sandbox = forwardRef<ControlSim, Props>(function Sandbox({ codigo, titulo, alListo, alEstado, alError }, ref) {
   const marco = useRef<HTMLIFrameElement>(null);
   const avisos = useRef({ alListo, alEstado, alError });
   avisos.current = { alListo, alEstado, alError };
   const capturas = useRef(new Map<number, (img: string | null) => void>());
   const pruebas = useRef(new Map<number, (r: ResultadoPrueba[] | null) => void>());
   const idCaptura = useRef(1);
+  const cargas = useRef(0);
 
   const mandar = (m: Record<string, unknown>) => marco.current?.contentWindow?.postMessage({ ...m, destino: "probeta-sim" }, "*");
 
@@ -77,7 +79,10 @@ const Sandbox = forwardRef<ControlSim, Props>(function Sandbox({ codigo, alListo
   useEffect(() => {
     let vivo = true;
     cargarMotor().then((js) => {
-      if (vivo && marco.current) marco.current.srcdoc = documento(codigo, js);
+      if (vivo && marco.current) {
+        cargas.current = 0;
+        marco.current.srcdoc = documento(codigo, js);
+      }
     });
     const alMensaje = (e: MessageEvent) => {
       if (e.source !== marco.current?.contentWindow) return;
@@ -108,7 +113,16 @@ const Sandbox = forwardRef<ControlSim, Props>(function Sandbox({ codigo, alListo
     };
   }, [codigo]);
 
-  return <iframe ref={marco} className="sim-marco" sandbox="allow-scripts" title="Simulación" />;
+  // Si el código intenta llevar el marco a otra página, se vacía
+  const alCargar = () => {
+    if (!marco.current?.srcdoc) return;
+    if (++cargas.current > 1) {
+      marco.current.srcdoc = "";
+      avisos.current.alError({ donde: "codigo", mensaje: "La simulación intentó cargar otra página dentro del laboratorio.", linea: null, pila: "" });
+    }
+  };
+
+  return <iframe ref={marco} className="sim-marco" sandbox="allow-scripts" title={titulo || "Lab"} onLoad={alCargar} />;
 });
 
 export default Sandbox;

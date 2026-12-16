@@ -25,7 +25,11 @@ const RARAS = /Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley|Albert|Bad News
 
 // Voces del idioma, de mejor a peor
 export async function vocesPara(idioma: Idioma) {
-  const vs = (await voces()).filter((v) => v.lang.toLowerCase().startsWith(idioma) && !RARAS.test(v.name));
+  return ordenar(await voces(), idioma);
+}
+
+function ordenar(todas: SpeechSynthesisVoice[], idioma: Idioma) {
+  const vs = todas.filter((v) => v.lang.toLowerCase().startsWith(idioma) && !RARAS.test(v.name));
   const puntos = (v: SpeechSynthesisVoice) => {
     let p = 0;
     if (/premium|mejorada|enhanced|neural|natural/i.test(v.name)) p += 50;
@@ -121,7 +125,8 @@ export function hablar(
     const f = frases[i++];
     const u = new SpeechSynthesisUtterance(f.texto);
     u.lang = opciones.idioma === "es" ? "es-MX" : "en-US";
-    const voz = opciones.voz ?? speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith(opciones.idioma) && !RARAS.test(v.name));
+    // Sin voz elegida, la mejor del idioma, la misma que se elegiría después
+    const voz = opciones.voz ?? ordenar(speechSynthesis.getVoices(), opciones.idioma)[0];
     if (voz) u.voice = voz;
     u.rate = velocidad;
     let listo = false;
@@ -184,8 +189,8 @@ export const puedeEscuchar = () => !!claseReconocimiento();
 
 export type Oido = { detener(): Promise<string>; cancelar(): void };
 
-// Escucha mientras se aprieta el botón
-export function escuchar(idioma: Idioma, alOir: (parcial: string) => void): Oido | null {
+// Escucha hasta que se detiene, o sola hasta que el alumno se calla (alCallar)
+export function escuchar(idioma: Idioma, alOir: (parcial: string) => void, alCallar?: (error?: string) => void): Oido | null {
   const R = claseReconocimiento();
   if (!R) return null;
   const rec = new R();
@@ -195,6 +200,19 @@ export function escuchar(idioma: Idioma, alOir: (parcial: string) => void): Oido
   let finales = "";
   let ultimo = "";
   let alTerminar: ((t: string) => void) | null = null;
+  let detenido = false;
+  let acabo = false;
+  const inicio = Date.now();
+  let ultimaVoz = 0;
+  // Silencio: 1.6 s después de hablar, o 9 s sin decir nada
+  const reloj = setInterval(() => {
+    if (detenido || !alCallar) return;
+    const ahora = Date.now();
+    if ((ultimaVoz && ahora - ultimaVoz > 1600) || (!ultimaVoz && ahora - inicio > 9000)) {
+      clearInterval(reloj);
+      alCallar();
+    }
+  }, 200);
   rec.onresult = (e) => {
     let parcial = "";
     for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -203,13 +221,29 @@ export function escuchar(idioma: Idioma, alOir: (parcial: string) => void): Oido
       else parcial += r[0].transcript;
     }
     ultimo = (finales + parcial).trim();
+    if (ultimo) ultimaVoz = Date.now();
     alOir(ultimo);
   };
-  rec.onerror = () => {};
-  rec.onend = () => alTerminar?.(ultimo || finales.trim());
+  // Permiso o micrófono: avisa; red: avisa distinto; silencio: solo termina
+  rec.onerror = (e) => {
+    if (detenido || e.error === "aborted") return;
+    clearInterval(reloj);
+    if (e.error === "no-speech") alCallar?.();
+    else alCallar?.(e.error === "network" ? "red" : e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture" ? "permiso" : "otro");
+  };
+  rec.onend = () => {
+    acabo = true;
+    clearInterval(reloj);
+    if (alTerminar) alTerminar(ultimo || finales.trim());
+    // El navegador cortó solo: se toma como que ya terminó
+    else if (!detenido) alCallar?.();
+  };
   rec.start();
   return {
     detener() {
+      detenido = true;
+      clearInterval(reloj);
+      if (acabo) return Promise.resolve(ultimo || finales.trim());
       return new Promise((r) => {
         alTerminar = r;
         try {
@@ -221,6 +255,8 @@ export function escuchar(idioma: Idioma, alOir: (parcial: string) => void): Oido
       });
     },
     cancelar() {
+      detenido = true;
+      clearInterval(reloj);
       alTerminar = null;
       try {
         rec.abort();

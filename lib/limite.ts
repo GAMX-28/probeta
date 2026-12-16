@@ -4,8 +4,9 @@ import type { Idioma } from "./tipos";
 // Límite por IP para la demo pública
 const VENTANA_MS = 10 * 60 * 1000;
 const MAXIMOS = {
-  armar: Number(process.env.LIMITE_ARMAR || 12),
-  compa: Number(process.env.LIMITE_COMPA || 90),
+  armar: Number(process.env.LIMITE_ARMAR || 30),
+  reparar: Number(process.env.LIMITE_REPARAR || 40),
+  compa: Number(process.env.LIMITE_COMPA || 120),
 };
 const visitas = new Map<string, number[]>();
 
@@ -28,13 +29,13 @@ export function dentroDelLimite(ip: string, cubeta: keyof typeof MAXIMOS) {
 
 const MENSAJES = {
   es: {
-    sinLlave: "Falta ANTHROPIC_API_KEY en .env.local. Mientras, prueba los laboratorios de ejemplo.",
+    sinLlave: process.env.NODE_ENV === "development" ? "Falta ANTHROPIC_API_KEY en .env.local. Mientras, prueba los laboratorios de ejemplo." : "Este servidor todavía no tiene la IA configurada. Mientras, prueba los laboratorios de ejemplo.",
     fallo: "Algo falló del lado del servidor. Intenta otra vez.",
     limite: "Vas muy rápido. Espera unos minutos y vuelve a intentarlo.",
     sinSaldo: "La demo pública llegó a su límite de uso. Mientras, abre uno de los laboratorios de ejemplo.",
   },
   en: {
-    sinLlave: "ANTHROPIC_API_KEY is missing in .env.local. Meanwhile, try the ready-made labs.",
+    sinLlave: process.env.NODE_ENV === "development" ? "ANTHROPIC_API_KEY is missing in .env.local. Meanwhile, try the ready-made labs." : "This server doesn't have the AI set up yet. Meanwhile, try the ready-made labs.",
     fallo: "Something failed on the server. Try again.",
     limite: "Too many requests in a row. Wait a few minutes and try again.",
     sinSaldo: "The public demo hit its usage limit. Meanwhile, open one of the ready-made labs.",

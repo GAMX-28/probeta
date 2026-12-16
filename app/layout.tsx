@@ -9,14 +9,14 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Probeta",
-  description: "Cualquier tema de ciencias, convertido en un laboratorio interactivo con un compañero que te guía en voz.",
+  description: "A full class on any topic, with labs that program themselves, check their own science and talk you through them. In English and Spanish, with sign language.",
 };
 
 export const viewport: Viewport = { themeColor: "#f4f7f5" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es">
+    <html lang="en">
       <body>{children}</body>
     </html>
   );

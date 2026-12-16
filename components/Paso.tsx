@@ -1,7 +1,7 @@
 "use client";
 
 import katex from "katex";
-import { memo, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { limpiarSvg } from "@/lib/svgSeguro";
 import type { Idioma, OpcionPregunta, PasoClase, Pieza } from "@/lib/tipos";
 
@@ -16,6 +16,7 @@ const T = {
     casi: "No exactamente",
     ordenBien: "¡Todo en su lugar!",
     ordenMal: (n: number) => (n === 1 ? "Hay uno fuera de lugar." : `Hay ${n} fuera de lugar.`),
+    ordenVisto: (n: number) => (n === 1 ? "Este es el orden correcto. Tenías uno fuera de lugar." : `Este es el orden correcto. Tenías ${n} fuera de lugar.`),
     verOrden: "Ver el orden correcto",
     arrastra: "Arrastra o usa las flechas para ordenarlos.",
   },
@@ -29,6 +30,7 @@ const T = {
     casi: "Not quite",
     ordenBien: "Everything in place!",
     ordenMal: (n: number) => (n === 1 ? "One is out of place." : `${n} are out of place.`),
+    ordenVisto: (n: number) => (n === 1 ? "This is the right order. You had one out of place." : `This is the right order. You had ${n} out of place.`),
     verOrden: "Show the right order",
     arrastra: "Drag them or use the arrows to put them in order.",
   },
@@ -37,7 +39,7 @@ const T = {
 // Hoja de la explicación
 
 const PiezaHoja = memo(function PiezaHoja({ p, durMs }: { p: Pieza; durMs: number }) {
-  const formula = useMemo(() => (p.tipo === "formula" ? katex.renderToString(p.latex, { throwOnError: false, displayMode: true, output: "html" }) : ""), [p]);
+  const formula = useMemo(() => (p.tipo === "formula" ? katex.renderToString(p.latex, { throwOnError: false, displayMode: true, output: "htmlAndMathml" }) : ""), [p]);
   const svg = useMemo(() => (p.tipo === "diagrama" ? limpiarSvg(p.svg, durMs, 0) : ""), [p, durMs]);
   switch (p.tipo) {
     case "idea":
@@ -114,14 +116,26 @@ export function Pregunta({
   idioma,
   alResponder,
   alLaboratorio,
+  porVoz,
+  inicial = null,
 }: {
   paso: Extract<PasoClase, { tipo: "pregunta" }>;
   idioma: Idioma;
   alResponder: (o: OpcionPregunta) => void;
   alLaboratorio?: (o: OpcionPregunta) => void;
+  porVoz?: { i: number; n: number } | null; // opción que el alumno dijo en voz alta
+  inicial?: number | null; // lo que ya había contestado, al regresar al paso
 }) {
   const tx = T[idioma];
-  const [elegida, setElegida] = useState<number | null>(null);
+  const [elegida, setElegida] = useState<number | null>(inicial);
+  const responder = useRef(alResponder);
+  responder.current = alResponder;
+  // Elegir por voz es como tocar la opción
+  useEffect(() => {
+    if (!porVoz || porVoz.i < 0 || porVoz.i >= paso.opciones.length) return;
+    setElegida(porVoz.i);
+    responder.current(paso.opciones[porVoz.i]);
+  }, [porVoz, paso]);
   const o = elegida === null ? null : paso.opciones[elegida];
   return (
     <article className="hoja pregunta">
@@ -194,9 +208,11 @@ export function Ordenar({
   const [lista, setLista] = useState(() => revolver(paso.elementos));
   const [revisado, setRevisado] = useState(false);
   const [arrastrado, setArrastrado] = useState<number | null>(null);
+  // Cuántos tenía fuera de lugar cuando pidió ver el orden correcto
+  const [revelado, setRevelado] = useState<number | null>(null);
 
   const mover = (de: number, a: number) => {
-    if (a < 0 || a >= lista.length || de === a) return;
+    if (a < 0 || a >= lista.length || de === a || revelado !== null) return;
     setRevisado(false);
     setLista((l) => {
       const r = [...l];
@@ -216,7 +232,7 @@ export function Ordenar({
         {lista.map((e, i) => (
           <li
             key={e.i}
-            draggable
+            draggable={revelado === null}
             onDragStart={() => setArrastrado(i)}
             onDragOver={(ev) => ev.preventDefault()}
             onDrop={() => {
@@ -241,6 +257,7 @@ export function Ordenar({
       <div className="pregunta-acciones">
         <button
           className="principal"
+          disabled={revelado !== null}
           onClick={() => {
             setRevisado(true);
             alRevisar(fuera, lista.map((e) => e.x));
@@ -248,10 +265,11 @@ export function Ordenar({
         >
           {tx.revisar}
         </button>
-        {revisado && fuera > 0 && (
+        {revisado && fuera > 0 && revelado === null && (
           <button
             className="control-boton"
             onClick={() => {
+              setRevelado(fuera);
               setLista(paso.elementos.map((x, i) => ({ x, i })));
             }}
           >
@@ -260,8 +278,8 @@ export function Ordenar({
         )}
       </div>
       {revisado && (
-        <p className={`pregunta-respuesta ${fuera ? "mal" : "bien"}`} aria-live="polite">
-          <b>{fuera ? tx.ordenMal(fuera) : tx.ordenBien}</b>
+        <p className={`pregunta-respuesta ${fuera || revelado ? "mal" : "bien"}`} aria-live="polite">
+          <b>{revelado !== null ? tx.ordenVisto(revelado) : fuera ? tx.ordenMal(fuera) : tx.ordenBien}</b>
         </p>
       )}
     </article>
