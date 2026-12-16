@@ -49,7 +49,13 @@ Some real results: a 555 astable measured 1.387 Hz against 1.385 Hz from the for
 
 ![Probeta checking a lab against the science](docs/fixing.png)
 
-In the screenshot, a damped spring lab passes its three tests: the period, the energy and the damped period. In another run, a lab about charging a capacitor missed one test by 0.03 V (6.3517 against 6.3212 ± 0.02), so Probeta sent it back to be fixed before opening it.
+In the screenshot, a lab about charging a capacitor missed one test by 0.03 V (6.3517 against 6.3212 ± 0.02). Probeta found that the run lands one 1/120 s step past the time constant, widened the margin to cover that step and ran the tests again. All three passed before the lab opened.
+
+## In a classroom
+
+Probeta is made to run on a projector with the whole class watching. With **Hands-free** on, it moves to the next step by itself and listens for the answer to each question, and for "next". A student raises one finger at the camera and asks out loud; Probeta answers and goes back to the sentence it was on. In a lab it listens for the spoken prediction, and if someone asks something while an experiment is running, it answers and runs it again.
+
+![Hands-free mode, with a question asked out loud](docs/hands-free.png)
 
 ## Accessibility
 
@@ -61,6 +67,8 @@ In the screenshot, a damped spring lab passes its three tests: the period, the e
 - **Learn LSM.** `/aprender` teaches the letters the camera checks, the six lab signs and short words, in English or Spanish. Each card shows the handshape, the camera says what it sees and how close you are, and progress is saved on the device. The rest of the alphabet is there as reference, marked as not checked yet.
 - **Voice questions.** Tap the mic once and ask; it stops by itself when you finish talking, so it works in a classroom without holding a button.
 - **Screen readers.** The page language follows the interface, formulas are readable as MathML, and controls, steps and the partner's replies are announced.
+
+![Learning the letters with the camera](docs/learn-lsm.png)
 
 ## Safety
 
